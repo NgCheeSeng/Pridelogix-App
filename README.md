@@ -1,13 +1,41 @@
-# PrideLogix App · Inbound Booking & Staffing
+# PrideLogix App · Inbound Operations & AI Staffing
 
-Clean, deployment-ready local warehouse booking and inbound staffing system for PrideLogix.
+Clean, deployment-ready local inbound warehouse scheduling and AI staffing system for PrideLogix.
 
-- **Plain startup**: Launches cleanly with a well-structured empty database inside `database\schedule.db` (no pre-loaded fake demo orders).
-- **Operations log importer**: Validates and imports PrideLogix warehouse operation logs (`.sqlite`), archives copies under `database\imports\`, automatically builds causal monthly forecasts, and activates **PPO+ staffing** + **OR-Tools CP-SAT crew scheduling** for live shifts and rolling 7-day / next-month advance predictions.
-- **Self-contained local storage**: All data, backups, imported logs, blank templates, and runtime logs live directly under `database\` inside this system folder.
-- **Offline & local**: Runs strictly on `127.0.0.1` in Malaysia time (`Asia/Kuala_Lumpur`) with no external network requests.
+- **One-click Windows app (no Python or coding required)**: Download the standalone Windows x64 package below, extract it, and double-click `PrideLogix.exe`.
+- **Plain startup**: Launches cleanly with an empty, well-structured SQLite database inside `database\schedule.db` (no pre-loaded fake demo orders).
+- **Operations log importer**: Validates and imports PrideLogix warehouse operations logs (`.sqlite`) under **Operations Settings**, archives copies under `database\imports\`, builds causal monthly forecasts, and activates **PPO+ staffing** + **OR-Tools CP-SAT crew scheduling** across live shifts, two-week advance planning, and 24-month next-month advisories.
+- **Self-contained & 100% offline**: Runs strictly on `127.0.0.1` in Malaysia time (`Asia/Kuala_Lumpur`) with zero external network requests; all data, backups, imported logs, templates, and logs live under `database\`.
 
 See [Models & algorithms](model/README.md), [Database guide](database/README.md), [Operations log schema](pridelogix/data/README.md), and [Partner guide](pridelogix/backend/packaging/PARTNER_GUIDE.md).
+
+## Quick Start — Standalone Windows x64 App (No Coding Required)
+
+Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.52 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ model, backend, compiled React UI, and blank operations log template):
+
+- **Download (`PrideLogix-Windows-x64.zip`):** [Google Drive — PrideLogix Windows x64 Standalone Package](https://drive.google.com/file/d/1ZiGtkYFdPjFU3y1HeoUcG27CrsvIhlGu/view?usp=drive_link)
+- **SHA-256:** `b3eb026840e948c8818bdc7630c3ab65ebc4f784fae75fd4afd955e44c1bcdda`
+
+### Run on a Vanilla Windows x64 PC
+
+1. Extract `PrideLogix-Windows-x64.zip` to a folder on your PC (keep `PrideLogix.exe` and the `_internal\` folder together).
+2. Double-click **`PrideLogix.exe`**. *(On first launch, if Windows Defender SmartScreen shows "Windows protected your PC" for an unsigned local app, click **More info → Run anyway**.)*
+3. Wait a few seconds while PrideLogix initializes a clean empty `database\schedule.db` and verifies the bundled PPO+ model and CP-SAT solver. Your browser will open automatically to `http://127.0.0.1:8000/`.
+4. Open **Operations Settings** in the top navigation bar to download the blank operations log template or import your warehouse `.sqlite` operations log.
+5. Close cleanly via **Operations Settings → Exit PrideLogix** (or `Ctrl+C` in the console window).
+
+## Application Overview
+
+- **Workspace (`/`)**:
+  - **Shift Work**: Weekly Mon–Sat completeness calendar with per-day progress bars and compact booking cards, plus a selected-day operations deck (`Arrived`, `Completed`, `Reschedule`, `Cancelled`).
+  - **Roster & Staffing**: Compact next-week fixed Mon–Fri / Saturday headcount & reserve pool setup and number-only daily attendance entry.
+  - **Advance Planning**: Two-week (**This Week Remaining** + **Next Week Mon–Sat**) PPO+ staffing comparison with explicit `Policy Δ` differences vs. roster cap and CP-SAT minimum, plus a concise **24-Month Next Month Workload Advisory**.
+- **Client Analysis (`/clients`)**:
+  - **Client Analysis**: Per-client monthly workload share, next-month demand forecasts, and stated-vs-observed arrival window mismatch flags.
+  - **Client Lookup**: Alphabetical client directory, direct local SQLite profile & preference editing, approved alias manager, atomic duplicate-client merge cleanup, and full chronological order history.
+  - **Identity Review**: Grouped unmatched company names resolved atomically without duplicate ID spawning.
+- **Operations Settings (`/settings`)**: Drag-and-drop `.sqlite` operations log importer, blank template download, PPO+ forecast refresh, local SQLite backups, model/solver/DB health cards, import audit ledger, and safe shutdown.
+- **`+ Manual Booking` (`/booking`)**: Manual inbound booking entry and calendar capacity testing.
 
 ## How the Models & Algorithms Work
 
@@ -25,14 +53,14 @@ Pridelogix-App/
 ├── database/                 # Active DB (schedule.db), backups/, imports/, templates/, logs/
 ├── model/
 │   ├── artifacts/ppo-plus/   # Verified PPO+ checkpoint weights & SHA-256 contract
-│   ├── forecasting/          # Rolling 7-day & next-month demand forecasting
+│   ├── forecasting/          # Two-week & next-month demand forecasting
 │   └── staffing/             # PPO+ config, 43-feature contract, and masked policy inference
 ├── pridelogix/               # Backend API, CP-SAT scheduler, log importer, React frontend, EXE packager
 ├── website_deployment/       # Core FastAPI app & SQLite persistence layer
 └── requirements.txt          # Minimal runtime Python dependencies
 ```
 
-## Run from source (Windows Command Prompt or PowerShell)
+## Run from Source (Windows Command Prompt or PowerShell)
 
 Requires Python 3.12 and Node.js (npm) once for initial setup:
 
@@ -59,9 +87,9 @@ Optionally import an operations log directly on launch:
 
 Stop cleanly via **Operations Settings → Exit PrideLogix** (or `Ctrl+C`).
 
-## Build standalone Windows executable (`PrideLogix.exe`)
+## Rebuild Standalone Windows Executable (`PrideLogix.exe`)
 
-Builds a self-contained folder that runs on Windows x64 without Python or Node installed (stores its database under `<AppFolder>\database\`):
+Builds a self-contained folder under `.\release\PrideLogix-Windows-x64\` that runs on Windows x64 without Python or Node installed:
 
 ```cmd
 .\.venv\Scripts\python.exe -m pip install -r pridelogix\backend\packaging\requirements-build.txt
