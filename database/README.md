@@ -25,5 +25,5 @@ database/
 ## Importing a Warehouse Operations Log
 
 1. Populate a copy of `database/templates/PrideLogix-operations-log-template.sqlite` following [pridelogix/data/README.md](../pridelogix/data/README.md).
-2. Open **Advance planning & system** in the browser and click **Import operations log (.sqlite)** (or launch with `--import-history <path>`).
+2. Open **Operations Settings** in the top navigation bar and click **Import operations log (.sqlite)** (or launch with `--import-history <path>`).
 3. The importer validates every foreign key, unit, timestamp, and single-bay rule atomically, archives a copy under `database/imports/`, publishes causal monthly arrival forecasts automatically, and activates PPO+ advance staffing predictions.

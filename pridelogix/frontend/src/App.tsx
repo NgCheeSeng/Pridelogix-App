@@ -1,18 +1,24 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { TopNav } from "./components/TopNav";
+import { resolveRoute, type AppRoute } from "./lib/routes";
 import { createAppQueryClient, useRealtimeChanges } from "./lib/sync";
 import { BookingPage } from "./pages/BookingPage";
+import { ClientsPage } from "./pages/ClientsPage";
 import { ManagerPage } from "./pages/ManagerPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 const queryClient = createAppQueryClient();
 
-function resolveRoute(pathname: string): "/" | "/booking" {
-  return pathname.startsWith("/booking") ? "/booking" : "/";
-}
+const TITLES: Record<AppRoute, string> = {
+  "/": "Workspace · PrideLogix",
+  "/clients": "Client Analysis · PrideLogix",
+  "/settings": "Operations Settings · PrideLogix",
+  "/booking": "Manual Booking · PrideLogix",
+};
 
 function AppShell() {
-  const [route, setRoute] = useState<"/" | "/booking">(() => resolveRoute(window.location.pathname));
+  const [route, setRoute] = useState<AppRoute>(() => resolveRoute(window.location.pathname));
   const changesQuery = useRealtimeChanges();
 
   useEffect(() => {
@@ -21,27 +27,32 @@ function AppShell() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const navigate = (next: "/" | "/booking") => {
+  useEffect(() => {
+    document.title = TITLES[route];
+  }, [route]);
+
+  const navigate = (next: AppRoute) => {
     if (window.location.pathname !== next) {
       window.history.pushState({}, "", next);
+      window.scrollTo({ top: 0 });
     }
     setRoute(next);
   };
 
   const backendOffline = changesQuery.isError;
+  const shared = { changes: changesQuery.data, backendOffline };
 
   return (
     <>
-      <TopNav
-        currentPath={route}
-        onNavigate={navigate}
-        changes={changesQuery.data}
-        backendOffline={backendOffline}
-      />
+      <TopNav currentPath={route} onNavigate={navigate} {...shared} />
       {route === "/booking" ? (
-        <BookingPage changes={changesQuery.data} backendOffline={backendOffline} />
+        <BookingPage {...shared} />
+      ) : route === "/clients" ? (
+        <ClientsPage {...shared} />
+      ) : route === "/settings" ? (
+        <SettingsPage {...shared} />
       ) : (
-        <ManagerPage changes={changesQuery.data} backendOffline={backendOffline} />
+        <ManagerPage {...shared} onNavigate={navigate} />
       )}
     </>
   );

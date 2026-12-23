@@ -1,18 +1,30 @@
 import type {
   ArrivalPreference,
+  AttendanceResponse,
   BookingConfirmationResponse,
   BookingPayload,
   CargoType,
+  ClientAlias,
+  ClientDetailResponse,
+  ClientMergeResponse,
+  ClientProfilePatch,
+  ClientsListResponse,
   CustomerMatchResponse,
   MonthAvailabilityResponse,
   OutlookResponse,
   RescheduleAlternative,
+  ResolveGroupPayload,
+  ResolveGroupResponse,
   RuntimeChangesResponse,
   ShiftWorkResponse,
   SystemStatusResponse,
   VehicleFormat,
   VehicleType,
+  WeekRosterPayload,
+  WeekRosterUpdateResponse,
+  WeekShiftResponse,
   WeeklyRosterDay,
+  WeeklyRosterResponse,
 } from "./schemas";
 
 export class ApiError extends Error {
@@ -121,6 +133,11 @@ export const api = {
 
   getShift: (day: string) => requestJson<ShiftWorkResponse>(`/api/v1/shifts/${day}`),
 
+  getShiftWeek: (start?: string) =>
+    requestJson<WeekShiftResponse>(
+      start ? `/api/v1/shifts/week?${new URLSearchParams({ start }).toString()}` : "/api/v1/shifts/week"
+    ),
+
   recordArrival: (bookingId: string, expectedRevision: number, idempotencyKey: string) =>
     requestJson<Record<string, unknown>>(`/api/v1/bookings/${bookingId}/arrival-now`, {
       method: "POST",
@@ -180,7 +197,13 @@ export const api = {
       body: JSON.stringify({ expected_revision: expectedRevision, reason }),
     }),
 
-  getWeeklyRoster: () => requestJson<{ days: WeeklyRosterDay[] }>("/api/v1/roster/weekly"),
+  getWeeklyRoster: () => requestJson<WeeklyRosterResponse>("/api/v1/roster/weekly"),
+
+  putWeekRoster: (weekStart: string, payload: WeekRosterPayload) =>
+    requestJson<WeekRosterUpdateResponse>(`/api/v1/roster/week/${weekStart}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
 
   putWeeklyRoster: (days: Array<Omit<WeeklyRosterDay, "label">>) =>
     requestJson<Record<string, unknown>>("/api/v1/roster/weekly", {
@@ -201,9 +224,9 @@ export const api = {
 
   recordAttendance: (
     day: string,
-    payload: { regular_present: number; regular_absent: number; reserves_offered: number; reason: string }
+    payload: { workers_present: number; reserves_offered: number; reason?: string }
   ) =>
-    requestJson<Record<string, unknown>>(`/api/v1/warehouses/${day}/attendance`, {
+    requestJson<AttendanceResponse>(`/api/v1/warehouses/${day}/attendance`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -220,6 +243,41 @@ export const api = {
   getOutlook: () => requestJson<OutlookResponse>("/api/v1/outlook"),
 
   getCustomerMatches: () => requestJson<CustomerMatchResponse>("/api/v1/customer-matches"),
+
+  resolveCustomerMatchGroup: (payload: ResolveGroupPayload) =>
+    requestJson<ResolveGroupResponse>("/api/v1/customer-matches/resolve-group", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getClients: () => requestJson<ClientsListResponse>("/api/v1/clients"),
+
+  getClient: (customerId: string) =>
+    requestJson<ClientDetailResponse>(`/api/v1/clients/${encodeURIComponent(customerId)}`),
+
+  updateClient: (customerId: string, payload: ClientProfilePatch) =>
+    requestJson<ClientDetailResponse & { change_version: number }>(
+      `/api/v1/clients/${encodeURIComponent(customerId)}`,
+      { method: "PATCH", body: JSON.stringify(payload) }
+    ),
+
+  addClientAlias: (customerId: string, rawName: string) =>
+    requestJson<{ alias: ClientAlias; change_version: number }>(
+      `/api/v1/clients/${encodeURIComponent(customerId)}/aliases`,
+      { method: "POST", body: JSON.stringify({ raw_name: rawName }) }
+    ),
+
+  deleteClientAlias: (customerId: string, aliasId: number) =>
+    requestJson<{ deleted_alias_id: number; customer_id: string; change_version: number }>(
+      `/api/v1/clients/${encodeURIComponent(customerId)}/aliases/${aliasId}`,
+      { method: "DELETE" }
+    ),
+
+  mergeClients: (payload: { target_customer_id: string; source_customer_ids: string[]; reason: string }) =>
+    requestJson<ClientMergeResponse>("/api/v1/clients/merge", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   decideCustomerMatch: (
     reviewId: string,

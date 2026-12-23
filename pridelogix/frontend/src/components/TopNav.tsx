@@ -1,35 +1,30 @@
-import { CalendarPlus, Clock, LayoutDashboard, WifiOff, Warehouse } from "lucide-react";
+import { BarChart3, Clock, LayoutDashboard, Plus, Settings2, WifiOff, Warehouse, type LucideIcon } from "lucide-react";
+import { formatMytClock } from "../lib/format";
+import { handleInAppLink, type AppRoute, type Navigate } from "../lib/routes";
 import type { RuntimeChangesResponse } from "../lib/schemas";
 
 interface TopNavProps {
-  currentPath: "/" | "/booking";
-  onNavigate: (path: "/" | "/booking") => void;
+  currentPath: AppRoute;
+  onNavigate: Navigate;
   changes?: RuntimeChangesResponse;
   backendOffline: boolean;
 }
 
-function formatMytClock(iso?: string): string {
-  if (!iso) return "MYT —";
-  const m = iso.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
-  if (!m) return iso;
-  return `${m[1]} ${m[2]} MYT`;
-}
+const PRIMARY: Array<{ path: AppRoute; label: string; icon: LucideIcon }> = [
+  { path: "/", label: "Workspace", icon: LayoutDashboard },
+  { path: "/clients", label: "Client Analysis", icon: BarChart3 },
+  { path: "/settings", label: "Operations Settings", icon: Settings2 },
+];
 
 export function TopNav({ currentPath, onNavigate, changes, backendOffline }: TopNavProps) {
-  const handleLink = (e: React.MouseEvent<HTMLAnchorElement>, target: "/" | "/booking") => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-    e.preventDefault();
-    onNavigate(target);
-  };
-
   return (
     <header className="masthead">
       <div className="masthead-inner">
         <a
           href="/"
           className="brand-block"
-          onClick={(e) => handleLink(e, "/")}
-          aria-label="PrideLogix home"
+          onClick={(e) => handleInAppLink(e, "/", onNavigate)}
+          aria-label="PrideLogix workspace home"
         >
           <span className="brand-mark" aria-hidden="true">
             <Warehouse size={18} strokeWidth={2.2} />
@@ -38,27 +33,32 @@ export function TopNav({ currentPath, onNavigate, changes, backendOffline }: Top
         </a>
 
         <nav className="nav-links" aria-label="Primary navigation">
-          <a
-            href="/"
-            className="nav-link"
-            aria-current={currentPath === "/" ? "page" : undefined}
-            onClick={(e) => handleLink(e, "/")}
-          >
-            <LayoutDashboard size={15} aria-hidden="true" />
-            Manager workspace
-          </a>
-          <a
-            href="/booking"
-            className="nav-link"
-            aria-current={currentPath === "/booking" ? "page" : undefined}
-            onClick={(e) => handleLink(e, "/booking")}
-          >
-            <CalendarPlus size={15} aria-hidden="true" />
-            New booking
-          </a>
+          {PRIMARY.map(({ path, label, icon: Icon }) => (
+            <a
+              key={path}
+              href={path}
+              className="nav-link"
+              aria-current={currentPath === path ? "page" : undefined}
+              onClick={(e) => handleInAppLink(e, path, onNavigate)}
+            >
+              <Icon size={15} aria-hidden />
+              {label}
+            </a>
+          ))}
         </nav>
 
         <div className="masthead-meta">
+          <a
+            href="/booking"
+            className="nav-action"
+            aria-current={currentPath === "/booking" ? "page" : undefined}
+            title="Manually add a booking or test booking-to-shift sync"
+            onClick={(e) => handleInAppLink(e, "/booking", onNavigate)}
+          >
+            <Plus size={14} aria-hidden="true" />
+            Manual Booking
+          </a>
+          <span className="meta-divider" aria-hidden="true" />
           <span className="meta-pill demo">Local warehouse system</span>
           {backendOffline ? (
             <span className="meta-pill offline" role="status">

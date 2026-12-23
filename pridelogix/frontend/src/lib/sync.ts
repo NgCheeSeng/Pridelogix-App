@@ -4,6 +4,23 @@ import { api } from "./api";
 
 const CHANNEL_NAME = "pridelogix-local-sync";
 
+/**
+ * Query roots that hold workspace data derived from the shared local database.
+ * Every one of these is refreshed after a local write, a cross-tab broadcast, or a
+ * backend `change_version` bump. Any other non-clock query is refreshed as well so a
+ * newly added view can never silently drift out of sync.
+ */
+export const WORKSPACE_QUERY_KEYS = [
+  "shift",
+  "shift-week",
+  "weekly-roster",
+  "outlook",
+  "clients",
+  "client-detail",
+  "customer-matches",
+  "system-status",
+] as const;
+
 export function createAppQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
@@ -30,7 +47,10 @@ export function broadcastDataChange(reason: string): void {
 
 function refreshWorkspace(qc: QueryClient, includeClock: boolean): void {
   // A new clock response must not immediately refetch itself.
-  void qc.invalidateQueries({ predicate: ({ queryKey }) => includeClock || queryKey[0] !== "changes" });
+  // Covers every WORKSPACE_QUERY_KEYS root (and any other non-clock view) in one pass.
+  void qc.invalidateQueries({
+    predicate: ({ queryKey }) => (queryKey[0] === "changes" ? includeClock : true),
+  });
 }
 
 export function invalidateWorkspaceQueries(qc: QueryClient, reason: string): void {

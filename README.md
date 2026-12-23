@@ -57,7 +57,7 @@ Optionally import an operations log directly on launch:
 .\.venv\Scripts\python.exe -B -m pridelogix.backend.packaging.launcher --import-history "C:\path\to\operations-log.sqlite"
 ```
 
-Stop cleanly via **Advance planning & system → Exit PrideLogix** (or `Ctrl+C`).
+Stop cleanly via **Operations Settings → Exit PrideLogix** (or `Ctrl+C`).
 
 ## Build standalone Windows executable (`PrideLogix.exe`)
 

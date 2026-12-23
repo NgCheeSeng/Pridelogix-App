@@ -224,7 +224,7 @@ export interface ShiftWorkResponse {
   business_day: string;
   revision: number;
   change_version: number;
-  roster: { headcount: number; source: string; shift_minutes: number };
+  roster: { headcount: number; source: string; shift_minutes: number; reserve_pool?: number };
   attendance: { regular_present: number; regular_absent: number; reserves_offered: number };
   opening_status: RuntimeChangesResponse["opening_status"];
   orders: ShiftOrder[];
@@ -253,6 +253,135 @@ export interface WeeklyRosterDay {
   closed: boolean;
 }
 
+export interface WeeklyRosterResponse {
+  days: WeeklyRosterDay[];
+  current_week_start: string;
+  current_week_reserve_pool: number;
+  next_week_start: string;
+  next_week_reserve_pool: number;
+}
+
+export interface WeekRosterPayload {
+  mon_fri_headcount: number;
+  saturday_headcount: number;
+  reserve_pool: number;
+  reason?: string;
+}
+
+export interface WeekRosterUpdateResponse {
+  week_start: string;
+  mon_fri_headcount: number;
+  saturday_headcount: number;
+  reserve_pool: number;
+  days: Array<{ day: string; headcount: number; at_risk_count: number }>;
+  promoted_waitlist: Array<{ request_id: string; booking_id: string }>;
+  at_risk_bookings: Array<{ booking_id: string }>;
+  change_version: number;
+}
+
+export interface AttendanceResponse {
+  day: string;
+  workers_present: number;
+  regular_present: number;
+  regular_absent: number;
+  reserves_offered: number;
+  revision: number;
+  change_version: number;
+  actions_taken: unknown[];
+}
+
+// ---------------------------------------------------------------------------
+// Weekly completeness calendar (GET /api/v1/shifts/week)
+// ---------------------------------------------------------------------------
+
+export type ShiftStage = ShiftOrder["stage"];
+
+export interface WeekShiftOrderSummary {
+  booking_id: string;
+  reference: string;
+  client_name: string;
+  vehicle_format: VehicleFormat;
+  cargo_type: CargoType;
+  stage: ShiftStage;
+  at_risk: boolean;
+  urgent: boolean;
+}
+
+export interface WeekShiftDaySummary {
+  day: string;
+  weekday: string;
+  closed: boolean;
+  is_today: boolean;
+  roster_headcount: number;
+  applied_workers: number | null;
+  policy: string | null;
+  completeness: { total: number; completed: number; active: number; expected: number; at_risk: number };
+  orders: WeekShiftOrderSummary[];
+}
+
+export interface WeekShiftResponse {
+  week_start: string;
+  week_end: string;
+  business_day: string;
+  days: WeekShiftDaySummary[];
+}
+
+export interface OutlookDay {
+  day: string;
+  weekday: string;
+  closed: boolean;
+  confirmed_bookings: number;
+  expected_additions: number;
+  expected_total_arrivals: number;
+  carried_backlog_orders: number;
+  carried_workload_hours?: number;
+  confirmed_workload_hours: number;
+  expected_additions_hours?: number;
+  expected_workload_hours: number;
+  roster_cap: number;
+  roster_source: string;
+  workers_needed: number;
+  shortfall: number;
+  bay_conflict: boolean;
+  peak_reason: string;
+  estimate_mode: string;
+  policy_source?: string;
+  ppo_recommended_workers?: number;
+  ppo_applied_workers?: number;
+  ppo_reserve_if_1_absent?: number;
+  safeguard_intervened?: boolean;
+  policy_delta_vs_min?: number;
+  policy_delta_vs_cap?: number;
+  policy_diff_label?: string;
+}
+
+export interface PolicyPlanHighlights {
+  open_days_planned: number;
+  lean_days_vs_cap: number;
+  staff_saved_vs_cap: number;
+  proactive_days_vs_min: number;
+  reserve_trigger_days: number;
+  shortfall_days: number;
+  bay_conflict_days: number;
+  summary_text: string;
+}
+
+export interface CrewAdvisory {
+  level: "normal" | "watch" | "expand";
+  headline: string;
+  rationale: string;
+  suggested_extra_crew: number;
+  standard_capacity_hours: number;
+  utilization_pct: number;
+}
+
+export interface MonthlyHistoryPoint {
+  month: string;
+  containers: number;
+  lorries: number;
+  workload_hours: number;
+}
+
 export interface OutlookResponse {
   as_of: string;
   outlook_version_id?: string | null;
@@ -264,36 +393,21 @@ export interface OutlookResponse {
     history_months: number;
     has_operations_log: boolean;
   };
+  policy_plan_highlights?: PolicyPlanHighlights;
+  this_week_range?: { start: string | null; end: string | null };
+  next_week_range?: { start: string; end: string };
+  this_week_remaining?: OutlookDay[];
+  next_week?: OutlookDay[];
+  monthly_history_24m?: MonthlyHistoryPoint[];
   next_seven_days: {
     window_start: string;
     window_end: string;
     history_months: number;
     fallback_label: string;
-    days: Array<{
-      day: string;
-      weekday: string;
-      closed: boolean;
-      confirmed_bookings: number;
-      expected_additions: number;
-      expected_total_arrivals: number;
-      carried_backlog_orders: number;
-      confirmed_workload_hours: number;
-      expected_workload_hours: number;
-      roster_cap: number;
-      roster_source: string;
-      workers_needed: number;
-      shortfall: number;
-      bay_conflict: boolean;
-      peak_reason: string;
-      estimate_mode: string;
-      policy_source?: string;
-      ppo_recommended_workers?: number;
-      ppo_applied_workers?: number;
-      ppo_reserve_if_1_absent?: number;
-      safeguard_intervened?: boolean;
-    }>;
+    days: OutlookDay[];
   };
   next_month: {
+    crew_advisory?: CrewAdvisory;
     target_month: string;
     history_months: number;
     open_days: number;
@@ -333,25 +447,190 @@ export interface OutlookResponse {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Clients (GET/PATCH /api/v1/clients…)
+// ---------------------------------------------------------------------------
+
+export const CLIENT_SEGMENTS = ["retail", "manufacturing", "wholesale", "occasional", "general"] as const;
+export type ClientSegment = (typeof CLIENT_SEGMENTS)[number];
+
+export interface ClientStatedPreference {
+  preferred_weekday: number | null;
+  arrival_preference: string;
+  typical_vehicle: string | null;
+  typical_cargo: string | null;
+  lead_days: number | null;
+}
+
+export interface ClientSummary {
+  customer_id: string;
+  display_name: string;
+  segment: string;
+  group_name: string | null;
+  history_months: number;
+  total_orders_24m: number;
+  avg_monthly_hours: number;
+  expected_containers: number;
+  expected_lorries: number;
+  expected_workload_hours: number;
+  delivery_likelihood: "high" | "medium" | "low";
+  stated_preference: ClientStatedPreference;
+  observed_pattern: { dominant_arrival_window: string; observed_arrivals: number };
+  alias_count: number;
+}
+
+export interface ClientsListResponse {
+  target_month: string;
+  clients: ClientSummary[];
+  pending_unmatched_groups: number;
+  unidentified_orders_24m: number;
+}
+
+export interface ClientAlias {
+  id: number;
+  raw_name: string;
+  normalized_name: string;
+  approved: boolean;
+  decided_at: string;
+}
+
+export interface ClientOrderHistoryItem {
+  request_id: string;
+  booking_id: string | null;
+  service_day: string;
+  reference: string;
+  vehicle_format: string;
+  cargo_type: string;
+  estimated_quantity: number | null;
+  estimated_unit: string | null;
+  actual_quantity: number | null;
+  actual_unit: string | null;
+  status: string;
+  arrived_at: string | null;
+  unloading_finished_at: string | null;
+  stock_visible_at: string | null;
+}
+
+export interface ClientDetailResponse {
+  client: ClientSummary;
+  aliases: ClientAlias[];
+  orders: ClientOrderHistoryItem[];
+}
+
+export interface ClientProfilePatch {
+  display_name?: string;
+  segment?: ClientSegment;
+  group_name?: string | null;
+  preferred_weekday?: number | null;
+  arrival_preference?: "morning" | "afternoon" | "not_sure";
+  typical_vehicle?: "container" | "lorry" | null;
+  typical_cargo?: "palletised" | "loose" | null;
+  lead_days?: number | null;
+  reason?: string;
+}
+
+/** Editable client profile form (string inputs) → validated PATCH-ready values. */
+export const ClientProfileFormSchema = z
+  .object({
+    display_name: z.string().trim().min(1, "Display name is required.").max(200),
+    segment: z.enum(CLIENT_SEGMENTS),
+    group_name: z.string().trim().max(120, "Group name is limited to 120 characters."),
+    preferred_weekday: z.enum(["", "1", "2", "3", "4", "5", "6"]),
+    arrival_preference: z.enum(["morning", "afternoon", "not_sure"]),
+    typical_vehicle: z.enum(["", "container", "lorry"]),
+    typical_cargo: z.enum(["", "palletised", "loose"]),
+    lead_days: z
+      .string()
+      .trim()
+      .refine((v) => v === "" || (/^\d+$/.test(v) && Number(v) <= 60), "Lead days must be a whole number from 0 to 60."),
+  })
+  .transform((f) => ({
+    display_name: f.display_name,
+    segment: f.segment,
+    group_name: f.group_name === "" ? null : f.group_name,
+    preferred_weekday: f.preferred_weekday === "" ? null : Number(f.preferred_weekday),
+    arrival_preference: f.arrival_preference,
+    typical_vehicle: f.typical_vehicle === "" ? null : f.typical_vehicle,
+    typical_cargo: f.typical_cargo === "" ? null : f.typical_cargo,
+    lead_days: f.lead_days === "" ? null : Number(f.lead_days),
+  }));
+
+export type ClientProfileForm = z.input<typeof ClientProfileFormSchema>;
+export type ClientProfileValues = z.output<typeof ClientProfileFormSchema>;
+
+export interface ClientMergeResponse {
+  target_customer_id: string;
+  merged_source_ids: string[];
+  reassigned_requests: number;
+  reassigned_reviews: number;
+  merged_aliases: number;
+  reassigned_disruptions: number;
+  change_version: number;
+  client: ClientDetailResponse;
+}
+
+// ---------------------------------------------------------------------------
+// Customer identity review (GET /api/v1/customer-matches)
+// ---------------------------------------------------------------------------
+
+export interface CustomerMatchReview {
+  id: string;
+  request_id: string;
+  entered_name: string;
+  normalized_name: string;
+  status: string;
+  previous_customer_id: string | null;
+  resolved_customer_id: string | null;
+  approved_alias: boolean;
+  reason: string;
+  reviewed_at: string | null;
+  recorded_at: string;
+  service_day?: string;
+}
+
+export interface CustomerMatchGroup {
+  normalized_name: string;
+  entered_name: string;
+  request_count: number;
+  pending_count: number;
+  unresolved_count: number;
+  status: "pending" | "unresolved";
+  review_ids: string[];
+  sample_requests: Array<{ request_id: string; service_day: string }>;
+}
+
 export interface CustomerMatchResponse {
-  reviews: Array<{
-    id: string;
-    request_id: string;
-    entered_name: string;
-    normalized_name: string;
-    status: string;
-    previous_customer_id: string | null;
-    resolved_customer_id: string | null;
-    approved_alias: boolean;
-    reason: string;
-    reviewed_at: string | null;
-    recorded_at: string;
-  }>;
+  reviews: CustomerMatchReview[];
+  grouped_pending: CustomerMatchGroup[];
   customers: Array<{
     customer_id: string;
     segment: string;
     display_name: string;
   }>;
+}
+
+export interface ResolveGroupPayload {
+  normalized_name: string;
+  action: "link_existing" | "create_new" | "mark_unresolved";
+  customer_id?: string | null;
+  new_display_name?: string | null;
+  segment?: ClientSegment;
+  approve_alias: boolean;
+  reason: string;
+}
+
+export interface ResolveGroupResponse {
+  normalized_name: string;
+  action: ResolveGroupPayload["action"];
+  status: string;
+  resolved_customer_id: string | null;
+  reused_existing: boolean;
+  approved_alias: boolean;
+  resolved_count: number;
+  review_ids: string[];
+  request_ids: string[];
+  reviewed_at: string;
+  change_version: number;
 }
 
 export interface SystemStatusResponse {
@@ -381,7 +660,8 @@ export interface SystemStatusResponse {
     imported_at: string;
     summary?: {
       counts?: Record<string, number>;
-      coverage?: { first_month?: string; last_month?: string; months_covered?: number };
+      coverage?: { first_month?: string; last_month?: string; months_covered?: number | string[] };
+      flagged_outbound_ids?: string[];
     };
   }>;
 }
