@@ -1,0 +1,6 @@
+-r requirements-web.txt
+gymnasium==1.1.1
+stable-baselines3==2.6.0
+sb3-contrib==2.6.0
+torch==2.7.1
+pandas>=2.2,<3.0

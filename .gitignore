@@ -1,0 +1,45 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local configuration and databases
+.env
+.env.*
+!.env.example
+/data/
+/database/logs/
+/database/backups/
+/database/imports/
+/database/pridelogix.instance.json
+/release/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local checkpoint and training output
+/model/results/training/
+/model/models/
+/models/
+
+# macOS
+.DS_Store
+
+/results/
+/catboost_info/
+**/.ipynb_checkpoints/
+
+# Local browser diagnostic log
+/debug.log
+
+# Frontend dependencies, compiled assets and browser test output
+/pridelogix/frontend/node_modules/
+/pridelogix/frontend/dist/
+/pridelogix/frontend/test-results/
+/pridelogix/frontend/playwright-report/
+/pridelogix/frontend/*.tsbuildinfo
