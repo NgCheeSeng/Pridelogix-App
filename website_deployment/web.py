@@ -129,6 +129,14 @@ def create_app(db: Path | None = None, *, daily_refresh=True, clock=None, instan
     def dashboard():
         return _serve_frontend()
 
+    @app.get("/clients", include_in_schema=False)
+    def clients_page():
+        return _serve_frontend()
+
+    @app.get("/settings", include_in_schema=False)
+    def settings_page():
+        return _serve_frontend()
+
     @app.get("/booking", include_in_schema=False)
     def booking_page():
         return _serve_frontend()

@@ -20,16 +20,43 @@ from pridelogix.backend.forecasting import manager_outlook, publish_causal_month
 from .capacity import get_month_availability
 from .completion import complete_booking_stage
 from .contracts import (
-    Command, CompleteStageCommand, CustomerBookingRequest, CustomerMatchDecision, DailyAttendanceUpdate,
-    DateRosterOverride, RescheduleCommand, StaffingOverrideCommand, WeeklyRosterUpdate,
+    ClientAliasCreate,
+    ClientMergeCommand,
+    ClientProfileUpdate,
+    Command,
+    CompleteStageCommand,
+    CustomerBookingRequest,
+    CustomerMatchDecision,
+    CustomerMatchGroupDecision,
+    DailyAttendanceUpdate,
+    DateRosterOverride,
+    NextWeekRosterUpdate,
+    RescheduleCommand,
+    StaffingOverrideCommand,
+    WeeklyRosterUpdate,
 )
-from .customers import list_customer_matches, resolve_customer_match
+from .customers import (
+    add_client_alias,
+    delete_client_alias,
+    get_client_detail,
+    list_clients,
+    list_customer_matches,
+    merge_clients,
+    resolve_customer_match,
+    resolve_customer_match_group,
+    update_client_profile,
+)
 from .operations import submit_customer_booking
 from .reschedule import commit_reschedule, preview_reschedule_options
 from .roster import (
-    apply_staffing_override, change_roster_override, get_weekly_roster, record_daily_attendance, set_weekly_roster,
+    apply_staffing_override,
+    change_roster_override,
+    get_weekly_roster,
+    record_daily_attendance,
+    set_week_fixed_roster,
+    set_weekly_roster,
 )
-from .shifts import shift_work_projection
+from .shifts import shift_work_projection, week_shift_projection
 from pridelogix.backend.system_service import (
     create_local_backup,
     ensure_blank_template,
@@ -124,6 +151,10 @@ def operations_router(
     def refresh_clock():
         return drain_due_events(db_path, service.now())
 
+    @router.get("/shifts/week")
+    def get_shift_week(start: date | None = Query(None)):
+        return week_shift_projection(db_path, start or service.now().date(), service.now())
+
     @router.get("/shifts/{day}")
     def get_shift(day: date):
         return shift_work_projection(db_path, day, service.now())
@@ -135,6 +166,10 @@ def operations_router(
     @router.put("/roster/weekly")
     def put_weekly_roster(body: WeeklyRosterUpdate):
         return set_weekly_roster(db_path, body, service.now())
+
+    @router.put("/roster/week/{week_start}")
+    def put_week_fixed_roster(week_start: date, body: NextWeekRosterUpdate):
+        return set_week_fixed_roster(db_path, week_start, body, service.now())
 
     @router.post("/warehouses/{day}/attendance")
     def post_attendance(day: date, body: DailyAttendanceUpdate):
@@ -170,9 +205,37 @@ def operations_router(
         cb = make_outlook_feasibility_callback()
         return manager_outlook(db_path, service.now(), feasibility_fn=cb, persist=False)
 
+    @router.get("/clients")
+    def clients_list():
+        return list_clients(db_path, service.now())
+
+    @router.post("/clients/merge")
+    def clients_merge(body: ClientMergeCommand):
+        return merge_clients(db_path, body, service.now())
+
+    @router.get("/clients/{customer_id}")
+    def client_detail(customer_id: str):
+        return get_client_detail(db_path, customer_id, service.now())
+
+    @router.patch("/clients/{customer_id}")
+    def client_update(customer_id: str, body: ClientProfileUpdate):
+        return update_client_profile(db_path, customer_id, body, service.now())
+
+    @router.post("/clients/{customer_id}/aliases", status_code=201)
+    def client_alias_add(customer_id: str, body: ClientAliasCreate):
+        return add_client_alias(db_path, customer_id, body, service.now())
+
+    @router.delete("/clients/{customer_id}/aliases/{alias_id}")
+    def client_alias_delete(customer_id: str, alias_id: int):
+        return delete_client_alias(db_path, customer_id, alias_id, service.now())
+
     @router.get("/customer-matches")
     def customer_matches():
         return list_customer_matches(db_path)
+
+    @router.post("/customer-matches/resolve-group")
+    def decide_customer_match_group(body: CustomerMatchGroupDecision):
+        return resolve_customer_match_group(db_path, body, service.now())
 
     @router.post("/customer-matches/{review_id}")
     def decide_customer_match(review_id: str, body: CustomerMatchDecision):

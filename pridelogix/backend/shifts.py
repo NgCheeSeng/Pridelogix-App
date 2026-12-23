@@ -1,9 +1,12 @@
-"""Manager views of the same disclosed orders used to evaluate new bookings."""
+"""Manager daily and weekly views of disclosed inbound orders and shift completeness."""
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+
+from pridelogix.pilot import monday
+from website_deployment.simulation_rules import SimulationRules
 
 from .capacity import assess_shift
 from .crew_scheduler import ScheduleResult
@@ -32,18 +35,24 @@ def _roster_estimates(day: date, plan: ScheduleResult) -> dict[str, list[dict]]:
     return estimates
 
 
-def _shift_order(order: dict[str, Any], risk: dict | None, estimate: list[dict]) -> dict[str, Any]:
+def _order_stage(order: dict[str, Any]) -> tuple[str, list[str], str | None]:
     arrival = order["arrival"]
     yard = order["yard_events"]
     unload = yard.get("unloading_finish")
     if is_completed(order):
-        stage, actions, milestone = "completed", [], None
-    elif unload:
-        stage, actions, milestone = "checking_putaway", ["completed"], "stock_visible"
-    elif arrival:
-        stage, actions, milestone = "arrived", ["completed"], "unloading_finish"
-    else:
-        stage, actions, milestone = "expected", ["arrived", "reschedule", "cancelled"], None
+        return "completed", [], None
+    if unload:
+        return "checking_putaway", ["completed"], "stock_visible"
+    if arrival:
+        return "arrived", ["completed"], "unloading_finish"
+    return "expected", ["arrived", "reschedule", "cancelled"], None
+
+
+def _shift_order(order: dict[str, Any], risk: dict | None, estimate: list[dict]) -> dict[str, Any]:
+    arrival = order["arrival"]
+    yard = order["yard_events"]
+    unload = yard.get("unloading_finish")
+    stage, actions, milestone = _order_stage(order)
 
     fields = (
         "booking_id", "request_id", "reference", "client_name", "customer_id", "vehicle_type",
@@ -62,8 +71,9 @@ def _shift_order(order: dict[str, Any], risk: dict | None, estimate: list[dict])
 
 
 def shift_work_projection(db_path: Path, day: date, now_myt: datetime) -> dict[str, Any]:
-    """Side-effect-free, strictly causal manager Shift Work view showing orders, stages, risks, and permitted 4 actions."""
+    """Side-effect-free, strictly causal manager Shift Work view showing orders, stages, risks, and 4 actions."""
     day_s = day.isoformat()
+    wk_s = monday(day).isoformat()
     with closing(connect(db_path, readonly=True)) as conn:
         conn.execute("BEGIN")
         snap = snapshot_as_of(conn, now_myt)
@@ -80,6 +90,7 @@ def shift_work_projection(db_path: Path, day: date, now_myt: datetime) -> dict[s
             "regular_absent": counts["regular", "absent"],
             "reserves_offered": counts["reserve", "offered"],
         }
+        reserve_pool = int(snap["reserve_pools"][wk_s]["workers"]) if wk_s in snap["reserve_pools"] else 0
         orders = [
             _shift_order(order, at_risk_by_bk.get(order["booking_id"]), estimates.get(order["booking_id"], []))
             for order in snap["requests"] if order["status"] == "confirmed"
@@ -98,10 +109,102 @@ def shift_work_projection(db_path: Path, day: date, now_myt: datetime) -> dict[s
         "business_day": now_myt.date().isoformat(),
         "revision": rev,
         "change_version": cv,
-        "roster": {"headcount": cap, "source": cap_source, "shift_minutes": shift_minutes(day)},
+        "roster": {
+            "headcount": cap,
+            "source": cap_source,
+            "shift_minutes": shift_minutes(day),
+            "reserve_pool": reserve_pool,
+        },
         "attendance": attendance,
         "opening_status": opening_status,
         "orders": orders,
         "at_risk_count": len(at_risk),
         "staffing_decisions": staffing_rows,
+    }
+
+
+def week_shift_projection(db_path: Path, anchor: date, now_myt: datetime) -> dict[str, Any]:
+    """Side-effect-free Mon-Sun weekly completeness calendar view in one causal snapshot."""
+    week_start = monday(anchor)
+    week_end = week_start + timedelta(days=6)
+    today = now_myt.date()
+
+    with closing(connect(db_path, readonly=True)) as conn:
+        conn.execute("BEGIN")
+        snap = snapshot_as_of(conn, now_myt)
+        closed_dates = {date.fromisoformat(d) for d in snap["closed_days"]}
+        rules = SimulationRules(closed_dates=closed_dates)
+
+        orders_by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for req in snap["requests"]:
+            if req["status"] == "confirmed" and req["booking_id"]:
+                orders_by_day[req["service_day"]].append(req)
+
+        decisions_by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for sd in snap["staffing_decisions"]:
+            decisions_by_day[sd["service_day"]].append(sd)
+
+        days_out: list[dict[str, Any]] = []
+        for offset in range(7):
+            d = week_start + timedelta(days=offset)
+            d_s = d.isoformat()
+            is_closed = not rules.is_open(d)
+            cap, _ = roster_limit(snap, d)
+            day_orders = orders_by_day.get(d_s, [])
+            at_risk_ids: set[str] = set()
+            if not is_closed and day_orders and d >= today:
+                _, risks = assess_shift(conn, d, now_myt, snapshot=snap)
+                at_risk_ids = {r["booking_id"] for r in risks}
+
+            latest_sd = decisions_by_day[d_s][-1] if decisions_by_day.get(d_s) else None
+            applied = (
+                latest_sd["final"] if latest_sd and latest_sd["final"] is not None
+                else (latest_sd["approved"] if latest_sd else None)
+            )
+            policy = latest_sd["policy"] if latest_sd else None
+
+            completed = active = expected = 0
+            compact_orders = []
+            for o in day_orders:
+                stage, _, _ = _order_stage(o)
+                if stage == "completed":
+                    completed += 1
+                elif stage in ("arrived", "checking_putaway"):
+                    active += 1
+                else:
+                    expected += 1
+                compact_orders.append({
+                    "booking_id": o["booking_id"],
+                    "reference": o["reference"] or o["booking_id"],
+                    "client_name": o["client_name"] or "Unidentified",
+                    "vehicle_format": o["vehicle_format"] or ("truck_lorry" if o["vehicle_type"] == "lorry" else "40ft"),
+                    "cargo_type": o["cargo_type"] or "loose",
+                    "stage": stage,
+                    "at_risk": o["booking_id"] in at_risk_ids,
+                    "urgent": bool(o["urgent"]),
+                })
+
+            days_out.append({
+                "day": d_s,
+                "weekday": d.strftime("%a"),
+                "closed": is_closed,
+                "is_today": d == today,
+                "roster_headcount": 0 if is_closed else cap,
+                "applied_workers": applied,
+                "policy": policy,
+                "completeness": {
+                    "total": len(compact_orders),
+                    "completed": completed,
+                    "active": active,
+                    "expected": expected,
+                    "at_risk": len(at_risk_ids),
+                },
+                "orders": compact_orders,
+            })
+
+    return {
+        "week_start": week_start.isoformat(),
+        "week_end": week_end.isoformat(),
+        "business_day": today.isoformat(),
+        "days": days_out,
     }

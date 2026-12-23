@@ -9,6 +9,7 @@ VALID_FORMATS = {"container": {"20ft", "40ft", "40ft_high_cube"}, "lorry": {"tru
 EXPECTED_UNIT = {"loose": "cartons", "palletised": "pallets"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE_MY_RE = re.compile(r"^\+60[0-9\-\s]{7,14}$")
+VALID_SEGMENTS = ("retail", "manufacturing", "wholesale", "occasional", "general")
 
 
 class Command(BaseModel):
@@ -82,6 +83,14 @@ class WeeklyRosterUpdate(Command):
     days: list[WeeklyRosterEntry] = Field(min_length=1, max_length=7)
 
 
+class NextWeekRosterUpdate(Command):
+    """Set fixed headcount for an entire Mon-Sat week plus its weekly reserve pool."""
+    mon_fri_headcount: int = Field(ge=0, le=32)
+    saturday_headcount: int = Field(ge=0, le=32)
+    reserve_pool: int = Field(0, ge=0, le=32)
+    reason: str = Field("Weekly fixed roster", max_length=300)
+
+
 class DateRosterOverride(Command):
     headcount: int = Field(ge=0, le=32)
     reason: str = Field("", max_length=300)
@@ -89,10 +98,18 @@ class DateRosterOverride(Command):
 
 
 class DailyAttendanceUpdate(Command):
-    regular_present: int = Field(ge=0, le=32)
-    regular_absent: int = Field(ge=0, le=32)
+    """Accepts either simplified `workers_present` (single number) or explicit `regular_present`/`regular_absent`."""
+    workers_present: int | None = Field(None, ge=0, le=32)
+    regular_present: int | None = Field(None, ge=0, le=32)
+    regular_absent: int | None = Field(None, ge=0, le=32)
     reserves_offered: int = Field(0, ge=0, le=32)
     reason: str = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def validate_counts(self):
+        if self.workers_present is None and self.regular_present is None:
+            raise ValueError("Supply workers_present (or regular_present)")
+        return self
 
 
 class StaffingOverrideCommand(Command):
@@ -129,6 +146,38 @@ class CustomerMatchDecision(Command):
     action: Literal["link_existing", "create_new", "mark_unresolved", "correct_link"]
     customer_id: str | None = None
     new_display_name: str | None = None
-    segment: str = "general"
+    segment: Literal["retail", "manufacturing", "wholesale", "occasional", "general"] = "general"
     approve_alias: bool = True
     reason: str = Field("", max_length=300)
+
+
+class CustomerMatchGroupDecision(Command):
+    normalized_name: str = Field(min_length=1, max_length=200)
+    action: Literal["link_existing", "create_new", "mark_unresolved"]
+    customer_id: str | None = None
+    new_display_name: str | None = None
+    segment: Literal["retail", "manufacturing", "wholesale", "occasional", "general"] = "general"
+    approve_alias: bool = True
+    reason: str = Field("", max_length=300)
+
+
+class ClientProfileUpdate(Command):
+    display_name: str | None = Field(None, min_length=1, max_length=200)
+    segment: Literal["retail", "manufacturing", "wholesale", "occasional", "general"] | None = None
+    group_name: str | None = Field(None, max_length=120)
+    preferred_weekday: int | None = Field(None, ge=1, le=6)
+    arrival_preference: Literal["morning", "afternoon", "not_sure"] | None = None
+    typical_vehicle: Literal["container", "lorry"] | None = None
+    typical_cargo: Literal["palletised", "loose"] | None = None
+    lead_days: int | None = Field(None, ge=0, le=60)
+    reason: str = Field("Manager profile update", max_length=300)
+
+
+class ClientAliasCreate(Command):
+    raw_name: str = Field(min_length=1, max_length=200)
+
+
+class ClientMergeCommand(Command):
+    target_customer_id: str = Field(min_length=1, max_length=64)
+    source_customer_ids: list[str] = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=1, max_length=300)

@@ -1,21 +1,29 @@
-"""Weekly defaults, dated limits, recorded attendance and manager staffing decisions."""
+"""Weekly defaults, next-week fixed crew/reserve pool, number-only attendance, and staffing overrides."""
 from __future__ import annotations
 
 import calendar
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from pridelogix.pilot import monday
 from website_deployment.manager_service import ManagerError
-from .clock_engine import drain_due_events
-from .history.runtime import bump_change_version
-from .database import connect, digest, encode
-from .history.schema import to_utc_iso
+
 from .capacity import assess_shift
-from .contracts import DailyAttendanceUpdate, DateRosterOverride, StaffingOverrideCommand, WeeklyRosterUpdate
+from .clock_engine import drain_due_events
+from .contracts import (
+    DailyAttendanceUpdate,
+    DateRosterOverride,
+    NextWeekRosterUpdate,
+    StaffingOverrideCommand,
+    WeeklyRosterUpdate,
+)
+from .database import connect, digest, encode
 from .history import snapshot_as_of
+from .history.runtime import bump_change_version
+from .history.schema import to_utc_iso
 from .operations import promote_waitlist_for_day
 from .transactions import advance_day, day_revision, write_transaction
 from .working_day import DEFAULT_STAFF, roster_limit
@@ -27,27 +35,115 @@ def get_weekly_roster(db_path: Path, now_myt: datetime) -> dict[str, Any]:
              shift_end=("16:00" if i == 5 else "08:00" if i == 6 else "18:00"), closed=i == 6)
         for i, count in enumerate(DEFAULT_STAFF)
     ]
+    next_wk = (monday(now_myt.date()) + timedelta(days=7)).isoformat()
+    cur_wk = monday(now_myt.date()).isoformat()
     with closing(connect(db_path, readonly=True)) as conn:
         for wd, count, start, end, closed in conn.execute(
             """SELECT weekday, headcount, shift_start, shift_end, closed FROM weekly_roster_defaults
-               WHERE julianday(updated_at) <= julianday(?)""", (to_utc_iso(now_myt),)
+               WHERE julianday(updated_at) <= julianday(?)""",
+            (to_utc_iso(now_myt),),
         ):
             days[wd].update(headcount=count, shift_start=start, shift_end=end, closed=bool(closed))
-    return {"days": days}
+        pools = {
+            r[0]: int(r[1])
+            for r in conn.execute(
+                "SELECT week_start, workers FROM reserve_pools WHERE week_start IN (?, ?)",
+                (cur_wk, next_wk),
+            )
+        }
+    return {
+        "days": days,
+        "current_week_start": cur_wk,
+        "current_week_reserve_pool": pools.get(cur_wk, 0),
+        "next_week_start": next_wk,
+        "next_week_reserve_pool": pools.get(next_wk, 0),
+    }
+
+
+def set_week_fixed_roster(
+    db_path: Path, week_start: date, body: NextWeekRosterUpdate, now_myt: datetime,
+) -> dict[str, Any]:
+    """Set fixed Mon-Fri and Saturday headcounts plus weekly reserve pool for a target week."""
+    wk_mon = monday(week_start)
+    wk_s = wk_mon.isoformat()
+    now_utc = to_utc_iso(now_myt)
+    reason = body.reason.strip() or "Weekly fixed roster"
+    updated_days: list[dict[str, Any]] = []
+    all_promoted: list[dict[str, Any]] = []
+    all_at_risk: list[dict[str, Any]] = []
+
+    with write_transaction(db_path) as conn:
+        conn.execute(
+            """INSERT INTO reserve_pools(week_start, workers, effective_at, recorded_at, actor)
+               VALUES (?, ?, ?, ?, 'local-manager')
+               ON CONFLICT(week_start) DO UPDATE SET
+                 workers=excluded.workers, effective_at=excluded.effective_at,
+                 recorded_at=excluded.recorded_at, actor='local-manager'""",
+            (wk_s, body.reserve_pool, now_utc, now_utc),
+        )
+        for offset in range(6):  # Mon..Sat (Sun remains closed)
+            d = wk_mon + timedelta(days=offset)
+            d_s = d.isoformat()
+            hc = body.saturday_headcount if offset == 5 else body.mon_fri_headcount
+            conn.execute(
+                """INSERT INTO roster_overrides(day, headcount, reason, effective_at, recorded_at, actor)
+                   VALUES (?, ?, ?, ?, ?, 'local-manager')
+                   ON CONFLICT(day) DO UPDATE SET
+                     headcount=excluded.headcount, reason=excluded.reason,
+                     effective_at=excluded.effective_at, recorded_at=excluded.recorded_at""",
+                (d_s, hc, reason, now_utc, now_utc),
+            )
+            advance_day(conn, d_s)
+            if hc > 0:
+                all_promoted.extend(promote_waitlist_for_day(conn, d, now_myt))
+            risks = assess_shift(conn, d, now_myt).risks
+            all_at_risk.extend(risks)
+            updated_days.append({"day": d_s, "headcount": hc, "at_risk_count": len(risks)})
+
+        cv = bump_change_version(conn, now_myt, f"week_fixed_roster:{wk_s}")
+
+    return {
+        "week_start": wk_s,
+        "mon_fri_headcount": body.mon_fri_headcount,
+        "saturday_headcount": body.saturday_headcount,
+        "reserve_pool": body.reserve_pool,
+        "days": updated_days,
+        "promoted_waitlist": all_promoted,
+        "at_risk_bookings": all_at_risk,
+        "change_version": cv,
+    }
 
 
 def record_daily_attendance(
     db_path: Path, day: date, body: DailyAttendanceUpdate, now_myt: datetime
 ) -> dict[str, Any]:
-    """Record manager-reported daily attendance/absences/offers and re-run due staffing checks."""
+    """Record daily attendance from a single `workers_present` count (or explicit present/absent) and refresh."""
     day_s = day.isoformat()
     now_utc = to_utc_iso(now_myt)
-    groups = (
-        ("regular", "present", body.regular_present),
-        ("regular", "absent", body.regular_absent),
-        ("reserve", "offered", body.reserves_offered),
-    )
+
     with write_transaction(db_path) as conn:
+        if body.workers_present is not None:
+            present = int(body.workers_present)
+            commit_row = conn.execute(
+                """SELECT committed FROM staffing_decisions
+                   WHERE service_day=? AND phase='COMMIT' AND julianday(recorded_at)<=julianday(?)
+                   ORDER BY revision DESC LIMIT 1""",
+                (day_s, now_utc),
+            ).fetchone()
+            if commit_row and commit_row[0] is not None:
+                expected_reg = int(commit_row[0])
+            else:
+                expected_reg, _ = roster_limit(snapshot_as_of(conn, now_myt), day)
+            absent = max(0, expected_reg - present)
+        else:
+            present = int(body.regular_present or 0)
+            absent = int(body.regular_absent or 0)
+
+        groups = (
+            ("regular", "present", present),
+            ("regular", "absent", absent),
+            ("reserve", "offered", body.reserves_offered),
+        )
         conn.execute("DELETE FROM workforce_attendance WHERE day=? AND origin='local'", (day_s,))
         conn.executemany(
             """INSERT INTO workforce_attendance(id, day, worker_id, role, status, effective_at, recorded_at, origin)
@@ -57,11 +153,13 @@ def record_daily_attendance(
         )
         new_rev = advance_day(conn, day_s)
         bump_change_version(conn, now_myt, f"attendance:{day_s}")
+
     refreshed = drain_due_events(db_path, now_myt)
     return {
         "day": day_s,
-        "regular_present": body.regular_present,
-        "regular_absent": body.regular_absent,
+        "workers_present": present,
+        "regular_present": present,
+        "regular_absent": absent,
         "reserves_offered": body.reserves_offered,
         "revision": new_rev,
         "change_version": refreshed["status"]["change_version"],
