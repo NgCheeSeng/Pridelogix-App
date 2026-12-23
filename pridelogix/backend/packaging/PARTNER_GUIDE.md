@@ -1,15 +1,27 @@
-# PrideLogix — Offline Inbound Booking & Staffing Guide
+# PrideLogix — Offline Inbound Operations & AI Staffing Guide
 
-## 1. Starting the Application
+## 1. Starting the Application (No Python or Coding Required)
 
-1. Keep the entire `PrideLogix` application folder together (do not move `PrideLogix.exe` out of its folder).
-2. Double-click **`PrideLogix.exe`** (or run `python -B -m pridelogix.backend.packaging.launcher` from source). No internet connection or cloud login is required.
-3. Wait a few seconds while PrideLogix initializes the local SQLite database inside `database\schedule.db` and verifies the `PPO+` staffing model and `OR-Tools CP-SAT` crew solver. Your browser will open automatically to the **Manager workspace** (`http://127.0.0.1:8000/`).
-4. Open **New booking** from the top navigation bar (or `http://127.0.0.1:8000/booking`). Both pages share the same local database and update automatically.
+1. Keep the entire `PrideLogix-Windows-x64` folder together (do not move `PrideLogix.exe` out of its folder; it needs the `_internal` folder beside it).
+2. Double-click **`PrideLogix.exe`**. No internet connection, Python installation, or cloud account is required.
+3. Wait a few seconds while PrideLogix initializes `database\schedule.db` and verifies the bundled **PPO+** staffing model and **OR-Tools CP-SAT** crew solver. Your default web browser will open automatically to **`http://127.0.0.1:8000/`**.
 
-## 2. System Database Layout
+## 2. Main Navigation
 
-All operational data lives directly inside the `database\` subfolder of this application:
+- **Workspace**:
+  - **Shift Work** — Weekly Mon–Sat completeness calendar and selected-day order actions (`Arrived`, `Completed`, `Reschedule`, `Cancelled`).
+  - **Roster & Staffing** — Set fixed Mon–Fri / Saturday headcounts + weekly reserve pool for next week, and record daily attendance using headcount numbers only.
+  - **Advance Planning** — This week remaining + full next week **PPO+** staffing plan (highlighting policy differences vs. roster cap & CP-SAT minimum) and a concise **24-month Next Month Workload Advisory**.
+- **Client Analysis**:
+  - **Client Analysis** — Per-client workload share, next-month forecasts, and stated-vs-observed arrival window flags.
+  - **Client Lookup** — Searchable client directory, direct local database profile/preference editing, approved alias management, duplicate client merge/cleanup, and full order history.
+  - **Identity Review** — Grouped unmatched incoming company names resolved atomically without creating duplicate IDs.
+- **Operations Settings** — Import warehouse operations logs (`.sqlite`), download the blank exchange template, refresh PPO+ forecasts, create local backups, verify model/solver/DB health, and safely exit PrideLogix.
+- **`+ Manual Booking`** (top right) — Manually enter an inbound booking or test booking-to-shift capacity updates.
+
+## 3. System Database Layout
+
+All operational data is stored inside the `database\` subfolder right next to `PrideLogix.exe` (or `%LOCALAPPDATA%\PrideLogix\database\` if the app folder is read-only):
 
 - Active database: `database\schedule.db`
 - Local backups: `database\backups\`
@@ -17,14 +29,14 @@ All operational data lives directly inside the `database\` subfolder of this app
 - Blank operations log template: `database\templates\PrideLogix-operations-log-template.sqlite`
 - Runtime log (free of customer PII): `database\logs\pridelogix.log`
 
-## 3. Importing Warehouse Operations Logs & Backing Up
+## 4. Importing Warehouse Operations Logs & Backing Up
 
-- **Blank log template**: Open **Advance planning & system** → click **Blank log template** (or copy `database\templates\PrideLogix-operations-log-template.sqlite`) and populate it following `pridelogix\data\README.md`.
-- **Import an operations log**: Open **Advance planning & system** → click **Import operations log (.sqlite)** → choose your `.sqlite` file. The app validates the file atomically, archives a copy in `database\imports\`, builds causal monthly arrival forecasts, and activates live **PPO+** staffing predictions immediately. Repeating an identical import is ignored without duplicates.
-- **Create a backup**: Click **Create backup** under **Advance planning & system**.
-- **Restore a backup**: Click **Exit PrideLogix**, wait for the server to stop, copy the chosen backup `.sqlite` over `database\schedule.db` (keeping a copy of the previous file), and relaunch.
+- **Blank log template**: Open **Operations Settings** → click **Download blank template (.sqlite)** (or copy `handoff\PrideLogix-history-template.sqlite`) and populate it following `handoff\README.md`.
+- **Import an operations log**: Open **Operations Settings** → drop or select your `.sqlite` file in **Import operations log (.sqlite)**. PrideLogix validates every table and constraint atomically, archives a copy in `database\imports\`, publishes causal monthly forecasts, and activates live **PPO+** staffing predictions immediately.
+- **Create a backup**: Click **Create local backup** in **Operations Settings**.
+- **Restore a backup**: Click **Exit PrideLogix**, wait for the window to close, copy the backup `.sqlite` over `database\schedule.db` (keeping a safety copy of the old file), and double-click `PrideLogix.exe` again.
 
-## 4. Closing Safely
+## 5. Closing Safely
 
-- Use **Exit PrideLogix** under **Advance planning & system** (or `Ctrl+C` in the launcher window) so SQLite WAL checkpoints flush cleanly.
-- Launching a second time while already running safely reopens your browser to the active instance instead of starting a conflicting database writer.
+- Use **Operations Settings → Exit PrideLogix** (or press `Ctrl+C` in the PrideLogix console window) so SQLite WAL checkpoints flush cleanly.
+- Double-clicking `PrideLogix.exe` while it is already running safely reopens your browser to the active session instead of starting a conflicting server.

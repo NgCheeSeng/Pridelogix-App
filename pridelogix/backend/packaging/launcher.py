@@ -278,4 +278,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        if is_frozen() and sys.stdin and sys.stdin.isatty():
+            print(f"\nPrideLogix encountered an error during startup: {exc}", file=sys.stderr)
+            input("Press Enter to close this window...")
+        raise SystemExit(1)

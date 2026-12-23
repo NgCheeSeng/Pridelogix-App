@@ -65,8 +65,23 @@ def template_sqlite_path(data_dir: Path | None = None) -> Path:
 
 
 def ensure_database_layout(data_dir: Path | None = None) -> dict[str, Path]:
-    """Create the structured database directory tree inside the system folder."""
+    """Create the structured database directory tree inside the system folder.
+
+    Falls back to `%LOCALAPPDATA%\\PrideLogix\\database` if `data_dir` was not explicitly
+    supplied and `<AppFolder>\\database` is read-only (e.g., extracted under Program Files).
+    """
     base = (data_dir or default_user_data_dir()).resolve()
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        probe = base / ".write_probe"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+    except PermissionError:
+        if data_dir is not None or os.environ.get("PRIDELOGIX_DATA_DIR"):
+            raise
+        local_app = os.environ.get("LOCALAPPDATA")
+        base = (Path(local_app) / "PrideLogix" / "database" if local_app else Path.home() / ".pridelogix" / "database").resolve()
+
     dirs = {
         "root": base,
         "backups": base / "backups",
