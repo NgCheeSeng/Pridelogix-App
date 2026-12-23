@@ -86,7 +86,6 @@ a = Analysis(
         "notebook",
         "jupyter",
         "IPython",
-        "matplotlib",
         "tensorboard",
         "catboost",
         "sklearn",
