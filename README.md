@@ -14,7 +14,7 @@ See [Models & algorithms](model/README.md), [Database guide](database/README.md)
 
 Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.54 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ default model + hot-plug DRL loader, backend, compiled React UI, and blank operations log template):
 
-- **Download (`PrideLogix-Windows-x64.zip`):** [Google Drive — PrideLogix Windows x64 Standalone Package](https://drive.google.com/file/d/1ZiGtkYFdPjFU3y1HeoUcG27CrsvIhlGu/view?usp=drive_link)
+- **Download (`PrideLogix-Windows-x64.zip`):** [Google Drive — PrideLogix Windows x64 Standalone Package](https://drive.google.com/drive/folders/1DKDd_2VL3_JxM-CcjJkWr8oyTI2dn9wi?usp=drive_link)
 - **SHA-256:** `6d65a3d0c13186dd446ecbd8fa0891eff51a51e0f5b6fbfc40e4ae22b7ef1ab2`
 
 ### Run on a Vanilla Windows x64 PC
