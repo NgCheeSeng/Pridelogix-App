@@ -6,37 +6,95 @@ respecting manager overrides, and enforces two-tier reserve pricing (1.25x for 1
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import date, datetime
+import os
 from pathlib import Path
 from typing import Any
 
 from pridelogix.backend.crew_scheduler import ShiftJob, find_minimum_feasible_staff
-from pridelogix.backend.database import digest
+from pridelogix.backend.database import connect, digest
+from pridelogix.backend.history.runtime import get_state
 from pridelogix.backend.history.schema import LOCAL_TZ
-from pridelogix.backend.paths import ppo_bundle_dir
+from pridelogix.backend.paths import models_registry_dir, ppo_bundle_dir
 from pridelogix.inbound import target_crew
 from pridelogix.pilot import MINIMUM, reserve_rate, staffing_range, weighted_hours
 
 
-def load_verified_transferred_ppo(run_dir: Path | None = None) -> dict[str, Any]:
-    """Verify and load the frozen transferred V4 PPO+ checkpoint (`ppo-on-13.zip`).
+def resolve_active_model_config(db_path: Path | None = None) -> dict[str, Any]:
+    """Resolve the active DRL model bundle directory and selector (env override > DB hot-plug > built-in)."""
+    env_run = os.environ.get("PRIDELOGIX_PPO_RUN")
+    env_sel = os.environ.get("PRIDELOGIX_MODEL_SELECTOR") or None
+    if env_run:
+        return {
+            "source": "env",
+            "bundle_id": "env",
+            "bundle_dir": Path(env_run).resolve(),
+            "selector": env_sel,
+        }
 
-    Rejects missing manifests, mismatched SHA-256 digests, wrong feature order/scales, or corrupt archives.
-    """
-    from model.staffing.config import CONTRACT, W
-    from model.staffing.policy import CHECKPOINT, PROTOCOL, choose, load_selected
+    if db_path is not None and Path(db_path).is_file():
+        try:
+            with closing(connect(db_path, readonly=True)) as conn:
+                cfg = get_state(conn, "active_model", None)
+            if isinstance(cfg, dict) and cfg.get("bundle_id") and cfg["bundle_id"] != "builtin":
+                bid = str(cfg["bundle_id"])
+                cand_dir = (models_registry_dir(Path(db_path).resolve().parent) / bid).resolve()
+                if cand_dir.is_dir() and (cand_dir / "manifest.json").is_file():
+                    return {
+                        "source": "custom",
+                        "bundle_id": bid,
+                        "bundle_dir": cand_dir,
+                        "selector": cfg.get("selector") or None,
+                    }
+            elif isinstance(cfg, dict) and cfg.get("bundle_id") == "builtin":
+                return {
+                    "source": "builtin",
+                    "bundle_id": "builtin",
+                    "bundle_dir": ppo_bundle_dir(),
+                    "selector": cfg.get("selector") or None,
+                }
+        except Exception:
+            pass
 
-    target = (run_dir or ppo_bundle_dir()).resolve()
-    try:
-        policy, k_val = load_selected(target)
-    except (OSError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError(f"Invalid transferred PPO+ bundle at {target}: {exc}") from exc
     return {
-        "policy": policy, "choose": choose, "K": float(k_val),
-        "checkpoint_sha256": CHECKPOINT, "protocol_sha256": PROTOCOL,
-        "contract_id": CONTRACT, "max_headcount": W.max_headcount,
-        "yard_capacity": W.yard, "alpha": W.alpha,
-        "label": "PPO+ (transferred V4 checkpoint)",
+        "source": "builtin",
+        "bundle_id": "builtin",
+        "bundle_dir": ppo_bundle_dir(),
+        "selector": None,
+    }
+
+
+def load_verified_transferred_ppo(
+    run_dir: Path | None = None,
+    *,
+    db_path: Path | None = None,
+    selector: str | None = None,
+) -> dict[str, Any]:
+    """Verify and load the active hot-plugged or built-in DRL staffing policy bundle."""
+    from model.staffing.policy import load_policy_bundle
+
+    if run_dir is not None:
+        target = Path(run_dir).resolve()
+        source = "explicit"
+        bundle_id = target.name
+        eff_selector = selector
+    else:
+        resolved = resolve_active_model_config(db_path)
+        target = resolved["bundle_dir"]
+        source = resolved["source"]
+        bundle_id = resolved["bundle_id"]
+        eff_selector = selector or resolved["selector"]
+
+    try:
+        loaded = load_policy_bundle(target, selector=eff_selector)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid DRL policy bundle at {target}: {exc}") from exc
+
+    return {
+        **loaded,
+        "source": source,
+        "bundle_id": bundle_id,
     }
 
 

@@ -38,8 +38,9 @@ def build_observation(
     k_scale: float,
     yard_capacity: int = 3,
     alpha: float = 0.65,
+    min_bound: int = 0,
 ) -> tuple[dict[str, float], dict[str, Any]]:
-    """Build exact 43-feature public observation vector strictly from `as_of`-known state."""
+    """Build strictly causal public observation vector (43- or 45-feature contracts) from `as_of` state."""
     day_s = day.isoformat()
     next_open = _next_open_days(day, 2, rules)
     through_s = next_open[-1].isoformat() if next_open else day_s
@@ -70,6 +71,10 @@ def build_observation(
             sum(rules.is_open(day.replace(day=i)) for i in range(day.day, monthrange(day.year, day.month)[1] + 1))
         ),
     )
+    if "min_bound" in p:
+        p["min_bound"] = float(min_bound)
+    if "reserve_pool" in p:
+        p["reserve_pool"] = float(pool)
 
     confirmed_today_c = 0
     confirmed_today_l = 0

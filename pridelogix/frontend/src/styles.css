@@ -3115,6 +3115,25 @@ table.data-table tr:last-child td {
   white-space: nowrap;
 }
 
+.model-dropzone {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+}
+
+.model-actions-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+tr.row-active-model td {
+  background: #f3f9f5;
+}
+
+.text-err {
+  color: var(--err-ink);
+}
+
 /* ==========================================================================
    Responsive Breakpoints (1200px, 960px, 720px / 390px)
    ========================================================================== */

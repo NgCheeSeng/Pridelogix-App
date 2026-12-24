@@ -181,3 +181,8 @@ class ClientMergeCommand(Command):
     target_customer_id: str = Field(min_length=1, max_length=64)
     source_customer_ids: list[str] = Field(min_length=1, max_length=50)
     reason: str = Field(min_length=1, max_length=300)
+
+
+class ActivateModelCommand(Command):
+    bundle_id: str = Field(min_length=1, max_length=120)
+    selector: str | None = Field(None, max_length=120)

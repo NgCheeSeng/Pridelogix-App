@@ -44,6 +44,12 @@ def ppo_bundle_dir() -> Path:
     return bundle_root() / "model" / "artifacts" / "ppo-plus"
 
 
+def models_registry_dir(data_dir: Path | None = None) -> Path:
+    """Writable directory holding hot-plugged DRL model bundles (`<database>/models/`)."""
+    base = (data_dir or default_user_data_dir()).resolve()
+    return base / "models"
+
+
 def default_user_data_dir() -> Path:
     """Default operational database directory under `<SystemFolder>/database/`."""
     override = os.environ.get("PRIDELOGIX_DATA_DIR")
@@ -86,6 +92,7 @@ def ensure_database_layout(data_dir: Path | None = None) -> dict[str, Path]:
         "root": base,
         "backups": base / "backups",
         "imports": base / "imports",
+        "models": base / "models",
         "templates": base / "templates",
         "logs": base / "logs",
     }

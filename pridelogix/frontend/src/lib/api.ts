@@ -10,6 +10,8 @@ import type {
   ClientProfilePatch,
   ClientsListResponse,
   CustomerMatchResponse,
+  ModelMutationResponse,
+  ModelsRegistryResponse,
   MonthAvailabilityResponse,
   OutlookResponse,
   RescheduleAlternative,
@@ -320,6 +322,29 @@ export const api = {
     requestJson<{ published: Array<{ target_month: string }>; change_version: number }>(
       "/api/v1/system/refresh-forecast",
       { method: "POST" }
+    ),
+
+  getModels: () => requestJson<ModelsRegistryResponse>("/api/v1/system/models"),
+
+  uploadModelFile: async (file: File) => {
+    const buf = await file.arrayBuffer();
+    return requestJson<ModelMutationResponse>("/api/v1/system/models/upload", {
+      method: "POST",
+      headers: { "X-Filename": file.name },
+      body: new Uint8Array(buf),
+    });
+  },
+
+  activateModel: (bundleId: string, selector?: string | null) =>
+    requestJson<ModelMutationResponse>("/api/v1/system/models/activate", {
+      method: "POST",
+      body: JSON.stringify({ bundle_id: bundleId, selector: selector ?? null }),
+    }),
+
+  deleteModelBundle: (bundleId: string) =>
+    requestJson<{ deleted_bundle_id: string; fell_back_to_builtin: boolean; change_version: number }>(
+      `/api/v1/system/models/${encodeURIComponent(bundleId)}`,
+      { method: "DELETE" }
     ),
 
   shutdownApp: () => requestJson<{ status: string }>("/api/v1/system/shutdown", { method: "POST" }),

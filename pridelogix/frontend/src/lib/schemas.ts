@@ -389,6 +389,12 @@ export interface OutlookResponse {
     policy_available: boolean;
     policy_active: boolean;
     policy_label: string;
+    policy_short_name?: string;
+    policy_algorithm?: string | null;
+    policy_tag?: string | null;
+    policy_contract_id?: string | null;
+    policy_source_kind?: string;
+    policy_bundle_id?: string | null;
     checkpoint_sha256?: string | null;
     history_months: number;
     has_operations_log: boolean;
@@ -646,8 +652,16 @@ export interface SystemStatusResponse {
     status: string;
     active: string;
     label: string;
+    tag?: string;
+    algorithm?: string;
+    selector?: string;
+    contract_id?: string;
+    source?: string;
+    bundle_id?: string;
+    use_forecast?: boolean;
     checkpoint_sha256?: string;
     protocol_sha256?: string;
+    bundle_dir?: string;
     detail?: string;
   };
   solver: { name: string; status: string; detail?: string };
@@ -664,4 +678,65 @@ export interface SystemStatusResponse {
       flagged_outbound_ids?: string[];
     };
   }>;
+}
+
+export interface ModelCandidate {
+  selector: string;
+  tag: string;
+  algorithm: "ppo" | "dqn";
+  use_forecast: boolean;
+  short_name: string;
+  label: string;
+  file: string;
+  sha256: string;
+  contract_id: string;
+  selected: boolean;
+  is_active: boolean;
+}
+
+export interface ModelBundleEntry {
+  bundle_id: string;
+  source: "builtin" | "custom" | "env";
+  path: string;
+  removable: boolean;
+  is_active: boolean;
+  contract_id: string | null;
+  candidates: ModelCandidate[];
+  error: string | null;
+}
+
+export interface ModelsRegistryResponse {
+  models_dir: string;
+  env_override: boolean;
+  active: {
+    status: string;
+    source: string;
+    bundle_id: string;
+    selector: string | null;
+    short_name: string;
+    label: string;
+    tag: string | null;
+    algorithm: string | null;
+    use_forecast: boolean;
+    contract_id: string | null;
+    checkpoint_sha256: string | null;
+    bundle_dir: string;
+  };
+  bundles: ModelBundleEntry[];
+}
+
+export interface ModelMutationResponse {
+  status: string;
+  bundle_id: string;
+  activated?: boolean;
+  selector: string;
+  short_name: string;
+  label: string;
+  tag: string;
+  algorithm: string;
+  contract_id: string;
+  checkpoint_sha256: string;
+  candidates_count?: number;
+  smoke_test: { commit_action: number; revise_action: number };
+  change_version: number | null;
 }

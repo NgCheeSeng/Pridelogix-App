@@ -20,6 +20,7 @@ from pridelogix.backend.forecasting import manager_outlook, publish_causal_month
 from .capacity import get_month_availability
 from .completion import complete_booking_stage
 from .contracts import (
+    ActivateModelCommand,
     ClientAliasCreate,
     ClientMergeCommand,
     ClientProfileUpdate,
@@ -58,11 +59,15 @@ from .roster import (
 )
 from .shifts import shift_work_projection, week_shift_projection
 from pridelogix.backend.system_service import (
+    activate_model,
     create_local_backup,
+    delete_model_bundle,
     ensure_blank_template,
     get_system_status,
     import_history_bytes,
     import_history_file,
+    install_model_bundle_bytes,
+    list_installed_models,
 )
 from website_deployment.manager_service import ManagerService
 
@@ -290,6 +295,42 @@ def operations_router(
             "actions_taken": refreshed["actions_taken"],
             "change_version": refreshed["status"]["change_version"],
         }
+
+    @router.get("/system/models")
+    def system_models():
+        return list_installed_models(db_path)
+
+    @router.post("/system/models/upload", status_code=201)
+    async def system_models_upload(request: Request):
+        filename = request.headers.get("x-filename", "model.zip")
+        data = await request.body()
+        if not data:
+            raise HTTPException(422, {"reason_code": "empty_upload", "message": "No model archive bytes received."})
+
+        def _install():
+            try:
+                return install_model_bundle_bytes(db_path, filename, data, service.now())
+            except (ValueError, OSError) as error:
+                raise HTTPException(422, {"reason_code": "invalid_model_bundle", "message": str(error)}) from error
+
+        return await run_in_threadpool(_install)
+
+    @router.post("/system/models/activate")
+    async def system_models_activate(body: ActivateModelCommand):
+        def _activate():
+            try:
+                return activate_model(db_path, body.bundle_id, body.selector, service.now())
+            except (ValueError, OSError) as error:
+                raise HTTPException(422, {"reason_code": "invalid_model_activation", "message": str(error)}) from error
+
+        return await run_in_threadpool(_activate)
+
+    @router.delete("/system/models/{bundle_id}")
+    def system_models_delete(bundle_id: str):
+        try:
+            return delete_model_bundle(db_path, bundle_id, service.now())
+        except ValueError as error:
+            raise HTTPException(422, {"reason_code": "invalid_model_delete", "message": str(error)}) from error
 
     @router.post("/system/shutdown")
     def system_shutdown():

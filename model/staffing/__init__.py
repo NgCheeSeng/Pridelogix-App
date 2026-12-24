@@ -1,26 +1,49 @@
-"""PrideLogix DRL staffing policy inference package (PPO+ checkpoint loader, feature contract, and warehouse config)."""
+"""PrideLogix DRL staffing policy inference package (hot-plug MaskablePPO/DQN loader & feature contracts)."""
 from .config import CONTRACT, MYT, VERSION, W, canonical, digest, read, sha
-from .features import FORECAST, LIMIT, OBS_NAMES, PUBLIC, SCALES
-from .policy import CHECKPOINT, PROTOCOL, RUN, choose, load_agent_policy, load_selected, suggest
+from .features import CONTRACT_V1, CONTRACT_V2, FORECAST, LIMIT, OBS_NAMES, OBS_NAMES_V2, PUBLIC, SCALES, SCALES_V2, SUPPORTED_CONTRACTS
+from .policy import (
+    CHECKPOINT,
+    PROTOCOL,
+    RUN,
+    choose,
+    clear_policy_cache,
+    inspect_checkpoint_archive,
+    list_bundle_candidates,
+    load_agent_policy,
+    load_policy_bundle,
+    load_selected,
+    make_chooser,
+    suggest,
+)
 
 __all__ = [
     "CHECKPOINT",
     "CONTRACT",
+    "CONTRACT_V1",
+    "CONTRACT_V2",
     "FORECAST",
     "LIMIT",
     "MYT",
     "OBS_NAMES",
+    "OBS_NAMES_V2",
     "PROTOCOL",
     "PUBLIC",
     "RUN",
     "SCALES",
+    "SCALES_V2",
+    "SUPPORTED_CONTRACTS",
     "VERSION",
     "W",
     "canonical",
     "choose",
+    "clear_policy_cache",
     "digest",
+    "inspect_checkpoint_archive",
+    "list_bundle_candidates",
     "load_agent_policy",
+    "load_policy_bundle",
     "load_selected",
+    "make_chooser",
     "read",
     "sha",
     "suggest",

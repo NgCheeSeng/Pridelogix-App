@@ -48,19 +48,19 @@ def _try_ppo_raw(
     if issue is None:
         return None, "booking-only", "Monthly arrival forecast issue missing or stale; using booking estimate.", None
     try:
-        from model.staffing.features import OBS_NAMES
-
-        bundle = load_verified_transferred_ppo()
-        low, high, _ = staffing_range(min(cap, 10), (committed - absent) if phase == "REVISE" else None, offered, pool)
+        bundle = load_verified_transferred_ppo(db_path=db_path)
+        eff_cap = min(cap, int(bundle["max_headcount"]))
+        low, high, _ = staffing_range(eff_cap, (committed - absent) if phase == "REVISE" else None, offered, pool)
         obs_dict, _ = build_observation(
-            snap, day, now_myt, min(cap, 10), high, phase,
+            snap, day, now_myt, eff_cap, high, phase,
             committed, absent, offered, pool, issue["warehouse_arrival"],
-            rules, OBS_NAMES, bundle["K"],
+            rules, bundle["features"], bundle["K"],
+            bundle["yard_capacity"], bundle["alpha"], min_bound=low,
         )
         act = int(bundle["choose"](bundle["policy"], obs_dict, low, high))
-        return act, "PPO+", bundle["label"], issue["id"]
+        return act, bundle["short_name"], bundle["label"], issue["id"]
     except Exception as exc:
-        return None, "booking-only", f"PPO+ unavailable ({exc}); using booking estimate.", issue["id"]
+        return None, "booking-only", f"DRL policy unavailable ({exc}); using booking estimate.", issue["id"]
 
 
 def drain_due_events(

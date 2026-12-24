@@ -25,7 +25,7 @@ interface OutlookPanelProps {
 function deltaTone(d: OutlookDay): Tone {
   if (d.closed) return "neutral";
   if (d.safeguard_intervened) return "warn";
-  if (d.policy_source !== "PPO+") return "neutral";
+  if (!d.policy_source || d.policy_source === "booking-only" || d.policy_source === "closed") return "neutral";
   if ((d.policy_delta_vs_cap ?? 0) < 0) return "ok";
   if ((d.policy_delta_vs_min ?? 0) > 0) return "info";
   return "neutral";
@@ -47,6 +47,7 @@ export function OutlookPanel({ onNavigate }: OutlookPanelProps) {
   const outlookQuery = useQuery({ queryKey: ["outlook"], queryFn: api.getOutlook });
   const data = outlookQuery.data;
   const pol = data?.policy_prediction_summary;
+  const policyShort = pol?.policy_short_name || "PPO+";
   const highlights = data?.policy_plan_highlights;
 
   const thisWeekDays = data?.this_week_remaining ?? [];
@@ -59,21 +60,21 @@ export function OutlookPanel({ onNavigate }: OutlookPanelProps) {
 
   return (
     <>
-      {/* Panel 1: This Week Remaining & Full Next Week — PPO+ Staffing Plan */}
+      {/* Panel 1: This Week Remaining & Full Next Week — DRL Staffing Plan */}
       <section className="panel" aria-labelledby="two-week-title">
         <div className="panel-header">
           <div>
-            <h2 id="two-week-title">This week remaining &amp; next week · PPO+ staffing plan</h2>
+            <h2 id="two-week-title">This week remaining &amp; next week · {policyShort} staffing plan</h2>
             <p>
               {data
-                ? `Compares PPO+ advance crew recommendations against static roster caps and CP-SAT minimums (${data.next_seven_days.history_months} month(s) of history).`
-                : "Loading two-week PPO+ staffing plan and workload breakdown…"}
+                ? `Compares ${pol?.policy_label || policyShort} advance crew recommendations against static roster caps and CP-SAT minimums (${data.next_seven_days.history_months} month(s) of history).`
+                : "Loading two-week DRL staffing plan and workload breakdown…"}
             </p>
           </div>
           {pol && (
             <span className={`badge ${pol.policy_active ? "ok" : "info"}`}>
               <Sparkles size={13} aria-hidden="true" />
-              {pol.policy_active ? "PPO+ policy active" : "Awaiting operations log"}
+              {pol.policy_active ? `${policyShort} policy active` : "Awaiting operations log"}
             </span>
           )}
         </div>
@@ -82,10 +83,10 @@ export function OutlookPanel({ onNavigate }: OutlookPanelProps) {
           <div className="banner info state-banner" role="status">
             <Info size={18} aria-hidden="true" />
             <div className="state-copy">
-              <strong>Operations log required for PPO+ predictions.</strong>
+              <strong>Operations log required for {policyShort} predictions.</strong>
               <span>
                 Import a validated warehouse operations log (<code>.sqlite</code>) in Operations Settings to
-                activate PPO+ staffing differentiation and 24-month crew advisories.
+                activate {policyShort} staffing differentiation and 24-month crew advisories.
               </span>
             </div>
             <button type="button" className="btn sm primary" onClick={() => onNavigate("/settings")}>
@@ -149,7 +150,7 @@ export function OutlookPanel({ onNavigate }: OutlookPanelProps) {
                 </span>
               </span>
               <span className="plan-legend-hint">
-                Policy Δ shows PPO+ applied crew relative to static roster cap &amp; CP-SAT minimum.
+                Policy Δ shows {policyShort} applied crew relative to static roster cap &amp; CP-SAT minimum.
               </span>
             </div>
 
@@ -161,7 +162,7 @@ export function OutlookPanel({ onNavigate }: OutlookPanelProps) {
                     <th>Workload mix</th>
                     <th className="num">Roster cap</th>
                     <th className="num">CP-SAT min</th>
-                    <th>PPO+ plan</th>
+                    <th>{policyShort} plan</th>
                     <th>Policy Δ</th>
                     <th>Status</th>
                     <th>Driver</th>
@@ -360,7 +361,13 @@ function PlanDayRow({ day: d, maxWorkload }: { day: OutlookDay; maxWorkload: num
       <td className="nowrap">
         <div className="ppo-plan-cell">
           <strong className="ppo-num">{applied}</strong>
-          <span className={`badge ${d.policy_source === "PPO+" ? "ok" : "neutral"}`}>
+          <span
+            className={`badge ${
+              d.policy_source && d.policy_source !== "booking-only" && d.policy_source !== "closed"
+                ? "ok"
+                : "neutral"
+            }`}
+          >
             {d.policy_source ?? "booking-only"}
           </span>
         </div>

@@ -105,12 +105,16 @@ def check_existing_instance(lock_path: Path, db_path: Path) -> dict[str, Any] | 
     return None
 
 
-def run_known_input_inference_check() -> dict[str, Any]:
-    """Run a deterministic real PPO+ forward pass + OR-Tools CP-SAT check using the app's own loaders."""
-    from model.staffing.features import OBS_NAMES
+def run_known_input_inference_check(
+    model_dir: Path | None = None,
+    selector: str | None = None,
+) -> dict[str, Any]:
+    """Run a deterministic real DRL forward pass + OR-Tools CP-SAT check using the app's own loaders."""
+    bundle = load_verified_transferred_ppo(model_dir, selector=selector)
+    features = list(bundle["features"])
 
     # Known deterministic observation vector matching a busy Monday COMMIT cutoff
-    known_obs = {name: 0.0 for name in OBS_NAMES}
+    known_obs = {name: 0.0 for name in features}
     known_obs.update(
         {
             "phase": 0.0,
@@ -136,8 +140,11 @@ def run_known_input_inference_check() -> dict[str, Any]:
             "remaining_days": 20.0,
         }
     )
+    if "min_bound" in known_obs:
+        known_obs["min_bound"] = 2.0
+    if "reserve_pool" in known_obs:
+        known_obs["reserve_pool"] = 2.0
 
-    bundle = load_verified_transferred_ppo()
     action = int(bundle["choose"](bundle["policy"], known_obs, 2, 7))
 
     # Also verify OR-Tools CP-SAT native solve inside the frozen bundle
@@ -148,7 +155,11 @@ def run_known_input_inference_check() -> dict[str, Any]:
     cp = solve_shift_schedule(jobs, action, shift_minutes=600, time_budget_s=1.0)
     return {
         "packaged": is_frozen(),
-        "ppo_bundle_dir": str(ppo_bundle_dir()),
+        "ppo_bundle_dir": str(bundle["bundle_dir"]),
+        "algorithm": bundle["algorithm"],
+        "short_name": bundle["short_name"],
+        "tag": bundle["tag"],
+        "contract_id": bundle["contract_id"],
         "checkpoint_sha256": bundle["checkpoint_sha256"],
         "protocol_sha256": bundle["protocol_sha256"],
         "obs_digest": digest(known_obs),
@@ -166,13 +177,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--import-history", type=Path, default=None)
+    parser.add_argument("--model-dir", type=Path, default=None)
+    parser.add_argument("--model-selector", type=str, default=None)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--check-inference", action="store_true")
     parser.add_argument("--ready-file", type=Path, default=None)
     args = parser.parse_args(argv)
 
     if args.check_inference:
-        result = run_known_input_inference_check()
+        result = run_known_input_inference_check(args.model_dir, args.model_selector)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
 

@@ -63,13 +63,14 @@ for pattern in (
     for src in ROOT.glob(pattern):
         datas.append((str(src), src.parent.relative_to(ROOT).as_posix()))
 
-# Verified PPO+ checkpoint + contract metadata
+# Built-in verified DRL policy bundle (manifest, optional protocol, and all checkpoints/*.zip)
 ppo_dir = ROOT / "model" / "artifacts" / "ppo-plus"
-for rel in ("manifest.json", "protocol.json", "checkpoints/ppo-on-13.zip"):
-    fp = ppo_dir / rel
-    if fp.is_file():
-        dst_parent = str((Path("model/artifacts/ppo-plus") / rel).parent).replace("\\", "/")
-        datas.append((str(fp), dst_parent))
+if ppo_dir.is_dir():
+    for fp in sorted(ppo_dir.rglob("*")):
+        if fp.is_file() and fp.suffix in (".json", ".zip"):
+            rel = fp.relative_to(ppo_dir)
+            dst_parent = str((Path("model/artifacts/ppo-plus") / rel).parent).replace("\\", "/")
+            datas.append((str(fp), dst_parent))
 
 a = Analysis(
     [str(ROOT / "pridelogix" / "backend" / "packaging" / "launcher.py")],

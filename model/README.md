@@ -8,18 +8,18 @@ This directory contains the **runtime inference models and forecasting logic** u
 
 ```text
 model/
-├── artifacts/                  # Read-only trained weights & SHA-256 verification contracts
+├── artifacts/                  # Built-in default weights & SHA-256 verification contracts
 │   └── ppo-plus/
 │       ├── manifest.json       # Feature order, scales, action contract, and model digest
 │       ├── protocol.json       # Training scaling constant (K) and protocol digest
 │       └── checkpoints/
-│           └── ppo-on-13.zip   # Trained sb3-contrib MaskablePPO policy weights
+│           └── ppo-on-13.zip   # Built-in default sb3-contrib MaskablePPO policy weights
 ├── forecasting/                # Demand & workload forecasting domain
-│   └── outlook.py              # Rolling 7-day staffing outlook & next-month customer/warehouse summary
-└── staffing/                   # DRL staffing policy inference domain
+│   └── outlook.py              # Two-week staffing outlook & next-month customer/warehouse summary
+└── staffing/                   # Hot-pluggable DRL staffing policy inference domain
     ├── config.py               # Warehouse rules loader (config/warehouse.toml) & SHA-256 helpers
-    ├── features.py             # Exact 43-feature observation vector (OBS_NAMES) & physical scales
-    └── policy.py               # Verified MaskablePPO loader, legal action masking & inference adapter
+    ├── features.py             # 43-feature (`v4.two-phase.1`) & 45-feature (`two-phase.2`) contracts
+    └── policy.py               # Manifest-driven hot-plug MaskablePPO / MaskableDoubleDQN loader
 ```
 
 ---
@@ -71,6 +71,6 @@ PrideLogix combines **three complementary layers**—each solving the part of wa
 ## 4. Safety, Causality & Fallback Guarantees
 
 - **Strict Causality:** Every feature vector and forecast uses only facts disclosed at or before the current Malaysia time (`recorded_at <= as_of`). Future arrivals, unrecorded actual quantities, or later cancellations never leak into earlier plans.
-- **Integrity Verification:** Before running inference, `model/staffing/policy.py` verifies the exact SHA-256 digests of `manifest.json`, `protocol.json`, and `ppo-on-13.zip`, plus the 43-feature schema and scales.
+- **Integrity Verification & Hot-Plugging:** Before activating any built-in or uploaded model (`MaskablePPO` or `MaskableDoubleDQN`, across both 43-feature `v4.two-phase.1` and 45-feature `pridelogix.staffing.two-phase.2` contracts), `model/staffing/policy.py` verifies its SHA-256 digest, observation/action dimensions, legal mask bounds, and a live COMMIT/REVISE smoke test. Custom models live under `database/models/` and can be hot-swapped live via **Operations Settings → DRL Staffing Model (Hot-Plug)** or `PRIDELOGIX_PPO_RUN` without rebuilding `PrideLogix.exe`.
 - **Graceful Fallback:** On a brand-new plain database (before any operations log is imported) or if a checkpoint file is missing, the system never crashes or fabricates data—it transparently labels decisions as `booking-only` (using deterministic workload sizing guarded by CP-SAT) until an operations log is imported.
 - **Human-in-the-Loop Control:** Explicit manager overrides are pinned across automatic clock refreshes, and no policy or solver can automatically cancel or silently move a customer's confirmed booking.

@@ -335,7 +335,7 @@ def _diff_label(
 ) -> str:
     if safeguard:
         return f"Safeguard +{max(1, applied - cpsat_min)}"
-    if policy_source != "PPO+":
+    if policy_source in ("booking-only", "closed"):
         return "Booking baseline"
     d_cap = applied - cap
     d_min = applied - cpsat_min
@@ -358,19 +358,30 @@ def _enrich_days_with_ppo(
     as_of_myt: datetime,
     rules: SimulationRules,
 ) -> dict[str, Any]:
-    """Attach verified PPO+ advance staffing predictions, CP-SAT checks, and explicit policy deltas."""
+    """Attach verified DRL advance staffing predictions, CP-SAT checks, and explicit policy deltas."""
     try:
-        from model.staffing.features import OBS_NAMES
-
-        bundle = load_verified_transferred_ppo()
+        bundle = load_verified_transferred_ppo(db_path=db_path)
+        obs_names = list(bundle["features"])
         ppo_ok = True
         ppo_label = bundle["label"]
+        ppo_short = bundle["short_name"]
+        ppo_algo = bundle["algorithm"]
+        ppo_tag = bundle["tag"]
+        ppo_contract = bundle["contract_id"]
+        ppo_source_kind = bundle["source"]
+        ppo_bundle_id = bundle["bundle_id"]
         ppo_sha = bundle["checkpoint_sha256"]
     except Exception as exc:
         bundle = None
-        OBS_NAMES = []
+        obs_names = []
         ppo_ok = False
-        ppo_label = f"PPO+ unavailable ({exc})"
+        ppo_label = f"DRL policy unavailable ({exc})"
+        ppo_short = "DRL"
+        ppo_algo = None
+        ppo_tag = None
+        ppo_contract = None
+        ppo_source_kind = "unavailable"
+        ppo_bundle_id = None
         ppo_sha = None
 
     month_cache: dict[str, dict[str, Any] | None] = {}
@@ -418,11 +429,11 @@ def _enrich_days_with_ppo(
             low_c, high_c, _ = staffing_range(eff_cap)
             obs_c, _ = build_observation(
                 snap, day, as_of_myt, eff_cap, high_c, "COMMIT",
-                0, 0, 0, pool, m_fc, rules, OBS_NAMES, bundle["K"],
-                bundle["yard_capacity"], bundle["alpha"],
+                0, 0, 0, pool, m_fc, rules, obs_names, bundle["K"],
+                bundle["yard_capacity"], bundle["alpha"], min_bound=low_c,
             )
             raw_ppo = int(bundle["choose"](bundle["policy"], obs_c, low_c, high_c))
-            p_source = "PPO+"
+            p_source = ppo_short
             ppo_days_used += 1
 
             sim_abs = 1 if raw_ppo >= 1 else 0
@@ -432,8 +443,8 @@ def _enrich_days_with_ppo(
             if high_r > 0:
                 obs_r, _ = build_observation(
                     snap, day, as_of_myt, eff_cap, high_r, "REVISE",
-                    raw_ppo, sim_abs, sim_off, pool, m_fc, rules, OBS_NAMES, bundle["K"],
-                    bundle["yard_capacity"], bundle["alpha"],
+                    raw_ppo, sim_abs, sim_off, pool, m_fc, rules, obs_names, bundle["K"],
+                    bundle["yard_capacity"], bundle["alpha"], min_bound=low_r,
                 )
                 rev_if_1_absent = int(bundle["choose"](bundle["policy"], obs_r, low_r, high_r))
 
@@ -476,13 +487,23 @@ def _enrich_days_with_ppo(
         "policy_available": ppo_ok,
         "policy_active": ppo_days_used > 0,
         "policy_label": ppo_label,
+        "policy_short_name": ppo_short,
+        "policy_algorithm": ppo_algo,
+        "policy_tag": ppo_tag,
+        "policy_contract_id": ppo_contract,
+        "policy_source_kind": ppo_source_kind,
+        "policy_bundle_id": ppo_bundle_id,
         "checkpoint_sha256": ppo_sha,
         "history_months": history_months,
         "has_operations_log": history_months > 0 or len(snap["requests"]) > 0,
     }
 
 
-def _summarize_plan_highlights(plan_days: list[dict[str, Any]], policy_active: bool) -> dict[str, Any]:
+def _summarize_plan_highlights(
+    plan_days: list[dict[str, Any]],
+    policy_active: bool,
+    policy_name: str = "PPO+",
+) -> dict[str, Any]:
     open_days = [d for d in plan_days if not d["closed"]]
     lean_days = [d for d in open_days if d.get("policy_delta_vs_cap", 0) < 0]
     proactive_days = [d for d in open_days if d.get("policy_delta_vs_min", 0) > 0]
@@ -492,11 +513,11 @@ def _summarize_plan_highlights(plan_days: list[dict[str, Any]], policy_active: b
     staff_saved_vs_cap = sum(max(0, -int(d.get("policy_delta_vs_cap", 0))) for d in open_days)
 
     if not policy_active:
-        summary = "Import an operations log in Operations Settings to activate PPO+ staffing differentiation across this week and next week."
+        summary = f"Import an operations log in Operations Settings to activate {policy_name} staffing differentiation across this week and next week."
     else:
         parts = []
         if lean_days:
-            parts.append(f"PPO+ trims {staff_saved_vs_cap} worker-shift(s) below static cap across {len(lean_days)} quieter day(s)")
+            parts.append(f"{policy_name} trims {staff_saved_vs_cap} worker-shift(s) below static cap across {len(lean_days)} quieter day(s)")
         if proactive_days:
             parts.append(f"adds proactive buffer above CP-SAT minimum on {len(proactive_days)} open day(s)")
         if reserve_days:
@@ -505,7 +526,7 @@ def _summarize_plan_highlights(plan_days: list[dict[str, Any]], policy_active: b
             parts.append(f"warns of roster shortfalls on {len(shortfall_days)} day(s)")
         if bay_days:
             parts.append(f"detects single-bay bottleneck on {len(bay_days)} day(s)")
-        summary = ("; ".join(parts) + ".") if parts else "PPO+ matches standard roster capacity across all planned open days."
+        summary = ("; ".join(parts) + ".") if parts else f"{policy_name} matches standard roster capacity across all planned open days."
 
     return {
         "open_days_planned": len(open_days),
@@ -574,7 +595,11 @@ def manager_outlook(
         "as_of": as_of_myt.isoformat(),
         "outlook_version_id": outlook_id,
         "policy_prediction_summary": policy_summary,
-        "policy_plan_highlights": _summarize_plan_highlights(this_week_remaining + next_week, policy_summary["policy_active"]),
+        "policy_plan_highlights": _summarize_plan_highlights(
+            this_week_remaining + next_week,
+            policy_summary["policy_active"],
+            policy_name=str(policy_summary.get("policy_short_name") or "PPO+"),
+        ),
         "this_week_range": {
             "start": this_week_remaining[0]["day"] if this_week_remaining else None,
             "end": this_week_remaining[-1]["day"] if this_week_remaining else None,

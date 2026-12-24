@@ -9,6 +9,7 @@ database/
 ├── schedule.db                                     # Active operational SQLite database (WAL mode, Alembic v7, 43 tables)
 ├── backups/                                        # Timestamped atomic SQLite backups created from the UI
 ├── imports/                                        # Read-only archived copies of imported operations logs
+├── models/                                         # Hot-plugged DRL model bundles (MaskablePPO / MaskableDoubleDQN)
 ├── templates/
 │   └── PrideLogix-operations-log-template.sqlite   # Blank 17-table operations log template for data preparation
 └── logs/

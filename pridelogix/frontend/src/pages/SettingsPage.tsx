@@ -1,15 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarCheck2,
+  CheckCircle2,
   Cpu,
   Database,
   Download,
   FileSpreadsheet,
   FolderArchive,
   HardDrive,
+  Layers,
   Power,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { useState, type ChangeEvent, type DragEvent } from "react";
@@ -26,23 +29,30 @@ interface SettingsPageProps {
 
 export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [draggingLog, setDraggingLog] = useState(false);
+  const [draggingModel, setDraggingModel] = useState(false);
 
   const statusQuery = useQuery({
     queryKey: ["system-status"],
     queryFn: api.getSystemStatus,
   });
+  const modelsQuery = useQuery({
+    queryKey: ["system-models"],
+    queryFn: api.getModels,
+  });
   const sys = statusQuery.data;
+  const models = modelsQuery.data;
+  const activePolicyName = sys?.policy.active && sys.policy.active !== "booking-only" ? sys.policy.active : "DRL";
   const { mutate: run, isPending } = useManagerAction(setNotice);
 
-  const processFile = (file: File) => {
+  const processLogFile = (file: File) => {
     run(async () => {
       const result = await api.uploadHistoryFile(file);
       const fcCount = result.forecasts_published?.length ?? 0;
       const inb = result.result?.summary?.counts?.inbound_requests;
       const detail = [
         inb !== undefined ? plural(inb, "inbound record") : null,
-        fcCount > 0 ? `${plural(fcCount, "monthly forecast")} published for PPO+` : null,
+        fcCount > 0 ? `${plural(fcCount, "monthly forecast")} published for ${activePolicyName}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
@@ -53,19 +63,66 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
     });
   };
 
-  const handleUploadChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const processModelFile = (file: File) => {
+    run(async () => {
+      const res = await api.uploadModelFile(file);
+      return {
+        change: "model-upload",
+        text: `Hot-plugged & verified ${res.label} (${res.contract_id}, SHA ${res.checkpoint_sha256.slice(0, 10)}…). Now active for live staffing predictions.`,
+      };
+    });
+  };
+
+  const handleLogUploadChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
-    processFile(file);
+    processLogFile(file);
   };
 
-  const handleDrop = (e: DragEvent<HTMLLabelElement>) => {
+  const handleModelUploadChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    processModelFile(file);
+  };
+
+  const handleLogDrop = (e: DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
-    setDragging(false);
+    setDraggingLog(false);
     if (isPending || backendOffline) return;
     const file = e.dataTransfer.files?.[0];
-    if (file) processFile(file);
+    if (file) processLogFile(file);
+  };
+
+  const handleModelDrop = (e: DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setDraggingModel(false);
+    if (isPending || backendOffline) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) processModelFile(file);
+  };
+
+  const handleActivateModel = (bundleId: string, selector: string, label: string) =>
+    run(async () => {
+      const res = await api.activateModel(bundleId, selector);
+      return {
+        change: "model-activate",
+        text: `Switched active staffing policy to ${res.label || label} (${res.contract_id}, commit probe=${res.smoke_test.commit_action}).`,
+      };
+    });
+
+  const handleDeleteBundle = (bundleId: string) => {
+    if (!window.confirm(`Remove hot-plugged model bundle "${bundleId}" from database/models/?`)) return;
+    run(async () => {
+      const res = await api.deleteModelBundle(bundleId);
+      return {
+        change: "model-delete",
+        text: res.fell_back_to_builtin
+          ? `Removed "${bundleId}" and restored the built-in default PPO+ policy.`
+          : `Removed custom model bundle "${bundleId}".`,
+      };
+    });
   };
 
   const handleRefreshForecast = () =>
@@ -77,7 +134,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
         change: "forecast-refresh",
         text:
           count > 0
-            ? `Published ${plural(count, "monthly forecast issue")} for PPO+ advance staffing predictions.`
+            ? `Published ${plural(count, "monthly forecast issue")} for ${activePolicyName} advance staffing predictions.`
             : "No prior monthly operations history found yet. Import an operations log (.sqlite) first.",
       };
     });
@@ -102,7 +159,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
     <main className="page-main">
       <PageHeader
         title="Operations settings"
-        description="Import validated PrideLogix warehouse operations logs (.sqlite), download the blank exchange template, manage local SQLite backups, and verify PPO+ / CP-SAT runtime health."
+        description="Import validated warehouse operations logs (.sqlite), hot-plug verified DRL staffing models (MaskablePPO / MaskableDoubleDQN), manage local SQLite backups, and verify solver health."
         aside={
           <span className="sync-badge tabular" title="Local change version (live across tabs)">
             <span className={`sync-dot${backendOffline ? " off" : ""}`} aria-hidden="true" />
@@ -124,25 +181,26 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
             </h2>
             <p>
               Uploaded logs are validated against the PrideLogix schema contract, archived under{" "}
-              <code>database/imports/</code>, and automatically publish causal monthly forecasts for PPO+.
+              <code>database/imports/</code>, and automatically publish causal monthly forecasts for{" "}
+              {activePolicyName}.
             </p>
           </div>
         </div>
 
         <label
-          className={`dropzone${dragging ? " dragging" : ""}${isPending || backendOffline ? " disabled" : ""}`}
+          className={`dropzone${draggingLog ? " dragging" : ""}${isPending || backendOffline ? " disabled" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
-            if (!isPending && !backendOffline) setDragging(true);
+            if (!isPending && !backendOffline) setDraggingLog(true);
           }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
+          onDragLeave={() => setDraggingLog(false)}
+          onDrop={handleLogDrop}
         >
           <span className="dropzone-icon" aria-hidden="true">
             <Upload size={22} />
           </span>
           <span className="dropzone-copy">
-            <strong>{isPending ? "Validating & importing operations log…" : "Import operations log (.sqlite)"}</strong>
+            <strong>{isPending ? "Processing request…" : "Import operations log (.sqlite)"}</strong>
             <span>Drop a PrideLogix SQLite history file here, or click to browse this PC.</span>
           </span>
           <span className="btn primary sm">Choose .sqlite file</span>
@@ -150,7 +208,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
             type="file"
             accept=".sqlite,.db"
             disabled={isPending || backendOffline}
-            onChange={handleUploadChange}
+            onChange={handleLogUploadChange}
             className="sr-only"
           />
         </label>
@@ -171,7 +229,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
             onClick={handleRefreshForecast}
           >
             <RefreshCw size={15} aria-hidden="true" className={isPending ? "spin" : undefined} />
-            Refresh PPO+ forecast
+            Refresh {activePolicyName} forecast
           </button>
           <button
             type="button"
@@ -204,7 +262,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
               <Cpu size={16} aria-hidden="true" className="h-icon" />
               Model, solver &amp; database health
             </h2>
-            <p>Live local verification of the transferred PPO+ checkpoint, OR-Tools CP-SAT solver, and SQLite store.</p>
+            <p>Live local verification of the active DRL staffing checkpoint, OR-Tools CP-SAT solver, and SQLite store.</p>
           </div>
         </div>
 
@@ -220,11 +278,11 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
           <div className="kpi-strip">
             <Kpi
               icon={ShieldCheck}
-              label="Staffing Policy"
+              label="Active Staffing Policy"
               value={sys.policy.active}
               sub={
                 sys.policy.status === "verified"
-                  ? `Verified SHA ${sys.policy.checkpoint_sha256?.slice(0, 12) ?? "—"}…`
+                  ? `${sys.policy.tag ?? sys.policy.label} · SHA ${sys.policy.checkpoint_sha256?.slice(0, 10) ?? "—"}…`
                   : sys.policy.label
               }
               tone={sys.policy.status === "verified" ? "ok" : "warn"}
@@ -257,7 +315,187 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
         )}
       </section>
 
-      {/* 3. Imported Operations Logs Ledger */}
+      {/* 3. DRL Staffing Model Registry (Hot-Plug) */}
+      <section className="panel" aria-labelledby="models-title">
+        <div className="panel-header compact">
+          <div>
+            <h2 id="models-title">
+              <Layers size={16} aria-hidden="true" className="h-icon" />
+              DRL staffing model (Hot-Plug)
+            </h2>
+            <p>
+              Swap between trained <code>MaskablePPO</code> and <code>MaskableDoubleDQN</code> models live without
+              rebuilding or restarting. Accepts either a standalone SB3 checkpoint <code>.zip</code> or a full
+              manifest bundle <code>.zip</code> (stored under <code>database/models/</code>).
+            </p>
+          </div>
+          {models && (
+            <span className={`badge ${models.active.status === "verified" ? "ok" : "warn"}`}>
+              {models.active.short_name} · {models.active.tag ?? models.active.bundle_id}
+            </span>
+          )}
+        </div>
+
+        {models?.env_override && (
+          <div className="banner info" role="status">
+            <strong>Locked by PRIDELOGIX_PPO_RUN environment override.</strong> Unset that variable to switch models
+            from the UI.
+          </div>
+        )}
+
+        <label
+          className={`dropzone model-dropzone${draggingModel ? " dragging" : ""}${
+            isPending || backendOffline || models?.env_override ? " disabled" : ""
+          }`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isPending && !backendOffline && !models?.env_override) setDraggingModel(true);
+          }}
+          onDragLeave={() => setDraggingModel(false)}
+          onDrop={handleModelDrop}
+        >
+          <span className="dropzone-icon" aria-hidden="true">
+            <Layers size={20} />
+          </span>
+          <span className="dropzone-copy">
+            <strong>{isPending ? "Verifying & loading DRL model…" : "Hot-plug DRL model (.zip)"}</strong>
+            <span>
+              Drop a standalone checkpoint (e.g. <code>ppo-on-15.zip</code>, <code>dqn-on-14.zip</code>) or a full
+              manifest bundle <code>.zip</code>. Verified before activation.
+            </span>
+          </span>
+          <span className="btn sm">Upload model .zip</span>
+          <input
+            type="file"
+            accept=".zip"
+            disabled={isPending || backendOffline || Boolean(models?.env_override)}
+            onChange={handleModelUploadChange}
+            className="sr-only"
+          />
+        </label>
+
+        {modelsQuery.isPending ? (
+          <LoadingBlock rows={2} height={42} label="Loading installed DRL models…" />
+        ) : modelsQuery.isError || !models ? (
+          <ErrorState
+            title="Could not load installed DRL models."
+            error={modelsQuery.error}
+            onRetry={() => void modelsQuery.refetch()}
+          />
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table dense tabular">
+              <thead>
+                <tr>
+                  <th>Bundle / Model</th>
+                  <th>Policy</th>
+                  <th>Contract</th>
+                  <th>SHA-256</th>
+                  <th>Source</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.bundles.map((bundle) => {
+                  if (bundle.error || bundle.candidates.length === 0) {
+                    return (
+                      <tr key={`${bundle.source}-${bundle.bundle_id}`}>
+                        <td>
+                          <strong>{bundle.bundle_id}</strong>
+                          <div className="cell-sub text-err">{bundle.error ?? "No usable checkpoints"}</div>
+                        </td>
+                        <td colSpan={3} className="text-muted">
+                          —
+                        </td>
+                        <td>
+                          <span className="badge neutral">{bundle.source}</span>
+                        </td>
+                        <td className="nowrap">
+                          {bundle.removable && (
+                            <button
+                              type="button"
+                              className="btn sm danger"
+                              disabled={isPending || backendOffline}
+                              onClick={() => handleDeleteBundle(bundle.bundle_id)}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                              Remove
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return bundle.candidates.map((cand, idx) => (
+                    <tr
+                      key={`${bundle.source}-${bundle.bundle_id}-${cand.selector}-${cand.file}`}
+                      className={cand.is_active ? "row-active-model" : undefined}
+                    >
+                      <td>
+                        <strong>{cand.tag}</strong>
+                        <div className="cell-sub">
+                          {bundle.bundle_id === "builtin" ? "Built-in default bundle" : `Bundle: ${bundle.bundle_id}`}
+                          {" · "}
+                          <code>{cand.selector}</code>
+                        </div>
+                      </td>
+                      <td className="nowrap">
+                        <span className={`badge ${cand.use_forecast ? "info" : "neutral"}`}>{cand.short_name}</span>
+                        <div className="cell-sub">
+                          {cand.algorithm === "ppo" ? "MaskablePPO" : "MaskableDoubleDQN"}
+                        </div>
+                      </td>
+                      <td className="nowrap">
+                        <span className="mono-tag">{cand.contract_id}</span>
+                      </td>
+                      <td className="nowrap">
+                        <span className="mono-tag">{cand.sha256.slice(0, 12)}…</span>
+                      </td>
+                      <td className="nowrap">
+                        <span className={`badge ${bundle.source === "custom" ? "warn" : "neutral"}`}>
+                          {bundle.source === "builtin" ? "Built-in" : bundle.source === "env" ? "Env" : "Hot-plug"}
+                        </span>
+                      </td>
+                      <td className="nowrap">
+                        <div className="model-actions-cell">
+                          {cand.is_active ? (
+                            <span className="badge ok">
+                              <CheckCircle2 size={12} aria-hidden="true" />
+                              Active
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn sm primary"
+                              disabled={isPending || backendOffline || models.env_override}
+                              onClick={() => handleActivateModel(bundle.bundle_id, cand.selector, cand.label)}
+                            >
+                              Activate
+                            </button>
+                          )}
+                          {bundle.removable && idx === 0 && (
+                            <button
+                              type="button"
+                              className="btn sm"
+                              title={`Remove custom bundle ${bundle.bundle_id}`}
+                              disabled={isPending || backendOffline}
+                              onClick={() => handleDeleteBundle(bundle.bundle_id)}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ));
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Imported Operations Logs Ledger */}
       <section className="panel" aria-labelledby="imports-title">
         <div className="panel-header compact">
           <div>
@@ -277,7 +515,7 @@ export function SettingsPage({ changes, backendOffline }: SettingsPageProps) {
         ) : !sys || sys.imports.length === 0 ? (
           <EmptyState icon={HardDrive} title="No operations logs imported yet.">
             Import a validated <code>.sqlite</code> warehouse log above to populate 24-month demand history,
-            activate PPO+ staffing predictions, and populate the Client Analysis directory.
+            activate {activePolicyName} staffing predictions, and populate the Client Analysis directory.
           </EmptyState>
         ) : (
           <div className="table-wrap">

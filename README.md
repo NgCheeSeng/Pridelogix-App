@@ -5,16 +5,17 @@ Clean, deployment-ready local inbound warehouse scheduling and AI staffing syste
 - **One-click Windows app (no Python or coding required)**: Download the standalone Windows x64 package below, extract it, and double-click `PrideLogix.exe`.
 - **Plain startup**: Launches cleanly with an empty, well-structured SQLite database inside `database\schedule.db` (no pre-loaded fake demo orders).
 - **Operations log importer**: Validates and imports PrideLogix warehouse operations logs (`.sqlite`) under **Operations Settings**, archives copies under `database\imports\`, builds causal monthly forecasts, and activates **PPO+ staffing** + **OR-Tools CP-SAT crew scheduling** across live shifts, two-week advance planning, and 24-month next-month advisories.
-- **Self-contained & 100% offline**: Runs strictly on `127.0.0.1` in Malaysia time (`Asia/Kuala_Lumpur`) with zero external network requests; all data, backups, imported logs, templates, and logs live under `database\`.
+- **Hot-pluggable DRL staffing policies**: Ships with verified **PPO+** (`ppo-on-13.zip`) by default and supports live hot-swapping any verified `MaskablePPO` or `MaskableDoubleDQN` checkpoint or manifest bundle (`.zip`, across both 43-feature `v4.two-phase.1` and 45-feature `pridelogix.staffing.two-phase.2` contracts) via **Operations Settings → DRL Staffing Model (Hot-Plug)** or `database\models\` — zero rebuild and zero restart required.
+- **Self-contained & 100% offline**: Runs strictly on `127.0.0.1` in Malaysia time (`Asia/Kuala_Lumpur`) with zero external network requests; all data, backups, imported logs, hot-plugged models, templates, and logs live under `database\`.
 
 See [Models & algorithms](model/README.md), [Database guide](database/README.md), [Operations log schema](pridelogix/data/README.md), and [Partner guide](pridelogix/backend/packaging/PARTNER_GUIDE.md).
 
 ## Quick Start — Standalone Windows x64 App (No Coding Required)
 
-Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.52 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ model, backend, compiled React UI, and blank operations log template):
+Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.54 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ default model + hot-plug DRL loader, backend, compiled React UI, and blank operations log template):
 
 - **Download (`PrideLogix-Windows-x64.zip`):** [Google Drive — PrideLogix Windows x64 Standalone Package](https://drive.google.com/file/d/1ZiGtkYFdPjFU3y1HeoUcG27CrsvIhlGu/view?usp=drive_link)
-- **SHA-256:** `b3eb026840e948c8818bdc7630c3ab65ebc4f784fae75fd4afd955e44c1bcdda`
+- **SHA-256:** `6d65a3d0c13186dd446ecbd8fa0891eff51a51e0f5b6fbfc40e4ae22b7ef1ab2`
 
 ### Run on a Vanilla Windows x64 PC
 
@@ -34,13 +35,13 @@ Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zi
   - **Client Analysis**: Per-client monthly workload share, next-month demand forecasts, and stated-vs-observed arrival window mismatch flags.
   - **Client Lookup**: Alphabetical client directory, direct local SQLite profile & preference editing, approved alias manager, atomic duplicate-client merge cleanup, and full chronological order history.
   - **Identity Review**: Grouped unmatched company names resolved atomically without duplicate ID spawning.
-- **Operations Settings (`/settings`)**: Drag-and-drop `.sqlite` operations log importer, blank template download, PPO+ forecast refresh, local SQLite backups, model/solver/DB health cards, import audit ledger, and safe shutdown.
+- **Operations Settings (`/settings`)**: Drag-and-drop `.sqlite` operations log importer, blank template download, live **DRL Staffing Model (Hot-Plug)** uploader & switcher (`MaskablePPO` / `MaskableDoubleDQN`), forecast refresh, local SQLite backups, model/solver/DB health cards, import audit ledger, and safe shutdown.
 - **`+ Manual Booking` (`/booking`)**: Manual inbound booking entry and calendar capacity testing.
 
 ## How the Models & Algorithms Work
 
 1. **Demand Forecasting (`model/forecasting/outlook.py`)**: Derives strictly causal weekday arrival patterns, seasonal monthly warehouse totals (`P10`/`P50`/`P90` workload hours), and recurring customer windows from imported operations logs in `database\schedule.db`.
-2. **PPO+ Staffing Policy (`model/staffing/policy.py` + `model/artifacts/ppo-plus/`)**: Runs a verified `MaskablePPO` DRL policy over 43 causal features with hard legal action masking to recommend daily regular headcount (`COMMIT`) and opening reserve call-ins (`REVISE`).
+2. **Hot-Pluggable DRL Staffing Policy (`model/staffing/policy.py` + `model/artifacts/ppo-plus/` + `database/models/`)**: Runs verified `MaskablePPO` or `MaskableDoubleDQN` DRL policies over 43-feature (`v4.two-phase.1`) or 45-feature (`pridelogix.staffing.two-phase.2`) causal contracts with hard legal action masking to recommend daily regular headcount (`COMMIT`) and opening reserve call-ins (`REVISE`). New checkpoints or full manifest bundles can be uploaded and switched live in Operations Settings without rebuilding.
 3. **OR-Tools CP-SAT Crew & Capacity Solver (`pridelogix/backend/crew_scheduler.py`)**: Converts staffing headcounts into verified single-bay + parallel post-unload crew plans, enforces the smallest-feasible-increase commitment safeguard (respecting manager overrides), calculates exact public calendar availability, and recommends cross-day rescheduling alternatives for at-risk orders.
 
 Full technical architecture and execution triggers are documented in [model/README.md](model/README.md).
@@ -50,11 +51,11 @@ Full technical architecture and execution triggers are documented in [model/READ
 ```text
 Pridelogix-App/
 ├── config/                   # Warehouse operating rules (warehouse.toml)
-├── database/                 # Active DB (schedule.db), backups/, imports/, templates/, logs/
+├── database/                 # Active DB (schedule.db), backups/, imports/, models/, templates/, logs/
 ├── model/
-│   ├── artifacts/ppo-plus/   # Verified PPO+ checkpoint weights & SHA-256 contract
+│   ├── artifacts/ppo-plus/   # Built-in default PPO+ checkpoint weights & SHA-256 contract
 │   ├── forecasting/          # Two-week & next-month demand forecasting
-│   └── staffing/             # PPO+ config, 43-feature contract, and masked policy inference
+│   └── staffing/             # Hot-plug MaskablePPO/DQN loader & 43/45-feature contracts
 ├── pridelogix/               # Backend API, CP-SAT scheduler, log importer, React frontend, EXE packager
 ├── website_deployment/       # Core FastAPI app & SQLite persistence layer
 └── requirements.txt          # Minimal runtime Python dependencies

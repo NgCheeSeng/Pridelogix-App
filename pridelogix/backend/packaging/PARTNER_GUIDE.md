@@ -16,7 +16,7 @@
   - **Client Analysis** — Per-client workload share, next-month forecasts, and stated-vs-observed arrival window flags.
   - **Client Lookup** — Searchable client directory, direct local database profile/preference editing, approved alias management, duplicate client merge/cleanup, and full order history.
   - **Identity Review** — Grouped unmatched incoming company names resolved atomically without creating duplicate IDs.
-- **Operations Settings** — Import warehouse operations logs (`.sqlite`), download the blank exchange template, refresh PPO+ forecasts, create local backups, verify model/solver/DB health, and safely exit PrideLogix.
+- **Operations Settings** — Import warehouse operations logs (`.sqlite`), download the blank exchange template, hot-plug verified DRL staffing models (`.zip` checkpoints or bundles), refresh DRL forecasts, create local backups, verify model/solver/DB health, and safely exit PrideLogix.
 - **`+ Manual Booking`** (top right) — Manually enter an inbound booking or test booking-to-shift capacity updates.
 
 ## 3. System Database Layout
@@ -26,6 +26,7 @@ All operational data is stored inside the `database\` subfolder right next to `P
 - Active database: `database\schedule.db`
 - Local backups: `database\backups\`
 - Archived imported operations logs: `database\imports\`
+- Hot-plugged DRL models: `database\models\`
 - Blank operations log template: `database\templates\PrideLogix-operations-log-template.sqlite`
 - Runtime log (free of customer PII): `database\logs\pridelogix.log`
 

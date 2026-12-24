@@ -19,6 +19,7 @@ export const WORKSPACE_QUERY_KEYS = [
   "client-detail",
   "customer-matches",
   "system-status",
+  "system-models",
 ] as const;
 
 export function createAppQueryClient(): QueryClient {
