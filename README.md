@@ -12,10 +12,10 @@ See [Models & algorithms](model/README.md), [Database guide](database/README.md)
 
 ## Quick Start — Standalone Windows x64 App (No Coding Required)
 
-Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.54 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ default model + hot-plug DRL loader, backend, compiled React UI, and blank operations log template):
+Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zip`, `231.55 MB` — includes embedded Python 3.12 runtime, PyTorch CPU, OR-Tools CP-SAT, verified PPO+ default model + hot-plug DRL loader, backend, compiled React UI, and blank operations log template):
 
 - **Download (`PrideLogix-Windows-x64.zip`):** [Google Drive — PrideLogix Windows x64 Standalone Package](https://drive.google.com/drive/folders/1DKDd_2VL3_JxM-CcjJkWr8oyTI2dn9wi?usp=drive_link)
-- **SHA-256:** `6d65a3d0c13186dd446ecbd8fa0891eff51a51e0f5b6fbfc40e4ae22b7ef1ab2`
+- **SHA-256:** `82e7e321d28979c0125d8796f5381cdd4dbe2f3bc657d057d60ef97fa588e607`
 
 ### Run on a Vanilla Windows x64 PC
 
@@ -35,7 +35,7 @@ Download the pre-built standalone Windows x64 bundle (`PrideLogix-Windows-x64.zi
   - **Client Analysis**: Per-client monthly workload share, next-month demand forecasts, and stated-vs-observed arrival window mismatch flags.
   - **Client Lookup**: Alphabetical client directory, direct local SQLite profile & preference editing, approved alias manager, atomic duplicate-client merge cleanup, and full chronological order history.
   - **Identity Review**: Grouped unmatched company names resolved atomically without duplicate ID spawning.
-- **Operations Settings (`/settings`)**: Drag-and-drop `.sqlite` operations log importer, blank template download, live **DRL Staffing Model (Hot-Plug)** uploader & switcher (`MaskablePPO` / `MaskableDoubleDQN`), forecast refresh, local SQLite backups, model/solver/DB health cards, import audit ledger, and safe shutdown.
+- **Operations Settings (`/settings`)**: Drag-and-drop `.sqlite` operations log importer (17-table exchange format), blank template download, one-click **Database backups & restore** (live atomic SQLite backup, download, and restore with automatic `pre-restore` safety copy), live **DRL Staffing Model (Hot-Plug)** uploader & switcher (`MaskablePPO` / `MaskableDoubleDQN`), forecast refresh, model/solver/DB health cards, import audit ledger, and safe shutdown.
 - **`+ Manual Booking` (`/booking`)**: Manual inbound booking entry and calendar capacity testing.
 
 ## How the Models & Algorithms Work

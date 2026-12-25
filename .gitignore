@@ -13,6 +13,7 @@ __pycache__/
 /database/logs/
 /database/backups/
 /database/imports/
+/database/models/
 /database/pridelogix.instance.json
 /release/
 *.db
